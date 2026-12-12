@@ -26,8 +26,8 @@ th,td{padding:12px 14px;border-bottom:1px solid #e4e9f1}th{background:#f6f8fb;fo
 .entry :is(input,select,button):hover{border-color:#c8d5e6}.entry input:focus,.entry select:focus{outline:2px solid #2d71e5}
 .entry th{padding:10px}.entry tr:focus-within td{background:#f4f9ff}
 .entry input[type=date]{width:135px}.num{width:76px}.short{width:105px}.entry .scope{text-align:left;display:block;max-width:clamp(150px,18vw,330px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#145ecb}
-.entry .operator{position:relative;width:116px}.handle{position:absolute;right:3px;bottom:4px;background:#2269e6;width:10px;height:10px;border:1px solid white;cursor:crosshair;touch-action:none}
-td.fill{background:#dcedff!important}.blue,.link{color:#155ed5}.link,.remove{background:none;border:0;padding:4px}.remove{color:#8595ab}.remove:hover{color:#c43535}
+
+.blue,.link{color:#155ed5}.link,.remove{background:none;border:0;padding:4px}.remove{color:#8595ab}.remove:hover{color:#c43535}
 .tag{display:inline-block;background:#eaf1ff;color:#245fbb;font-size:12px;border-radius:5px;padding:3px 9px}.tag.green{background:#e1f5ef;color:#067965}
 .empty{text-align:center;padding:32px;color:#71839c}.empty p{margin:9px auto}
 dialog{width:580px;max-width:94%;border:none;border-radius:14px;color:inherit;padding:24px;box-shadow:0 20px 80px #0f203838}dialog::backdrop{background:#0f21385c}
@@ -112,7 +112,8 @@ const paths=['M2 21V9l6 4V9l6 4V4h5l2 17H2ZM6 17h1m4 0h1m4 0h1','M3 21V8l9-5 9 5
 const icon=i=>`<svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="${paths[i]}"/></svg>`
 function go(i){page=i;query=filter='';limit=100;render()}
 function render(){
- $('nav').innerHTML=pages.map((s,i)=>`<button class="${page===i?'active':''}" onclick="go(${i})">${s}</button>`).join('')
+ if(page===4&&!team.canManage())page=0
+ $('nav').innerHTML=pages.map((s,i)=>i===4&&!team.canManage()?'':`<button class="${page===i?'active':''}" onclick="go(${i})">${s}</button>`).join('')
  $('heading').innerHTML='<h1>'+pages[page]+'</h1><span class="muted">'+today()+'　·　'+(db.rules.length?db.rules.length+' 条工时标准':'尚未导入工时标准')+'</span>'
  metrics()
  if(page===4){team.admin();return}
@@ -140,7 +141,7 @@ const matches=r=>db.rules.filter(x=>x.op===r.op&&x.model===r.model&&x.part===r.p
 const historyOp=r=>r.op||unique(r.items.map(x=>x.op)).join('、')||'—'
 const used=r=>r.job.trim()||r.op||r.model||r.qty||r.note.trim()||r.items.length
 function edit(){
- $('editor').insertAdjacentHTML('beforeend',`<section class="card"><div class="row pad"><div class="tabs">${types.map((s,i)=>`<button class="${mode===i?'active':''}" onclick="mode=${i};render()">${s}</button>`).join('')}</div><small>${['增加所选地点库存','扣减所选地点库存','从现存地扣减，转入目标地','只累计工时，库存保持不变'][mode]}　·　拖动操作员右下角蓝点可填充</small></div>
+ $('editor').insertAdjacentHTML('beforeend',`<section class="card"><div class="row pad"><div class="tabs">${types.map((s,i)=>`<button class="${mode===i?'active':''}" onclick="mode=${i};render()">${s}</button>`).join('')}</div><small>${['增加所选地点库存','扣减所选地点库存','从现存地扣减，转入目标地','只累计工时，库存保持不变'][mode]}</small></div>
  <div class="scroll" id="sheet"><table class="entry"><thead><tr>${['#','日期','工作号','工序','型号','部件','工作范围','数量','现存地',...(mode===2?['转入地']:[]),'操作员 / 分配数量','每件 (h)','总工时 (h)','备注',''].map(t=>'<th>'+t+'</th>').join('')}</tr></thead><tbody id="body"></tbody></table></div>
  <div class="row pad"><div class="actions"><button class="link" onclick="more()">＋ 添加一行</button><button class="link" onclick="copyLast()">复制上一行</button></div><div class="actions"><span id="sum"></span><button class="primary" id="saveBatch" onclick="commit()">保存${types[mode]}记录</button></div></div></section>`)
  redraw()
@@ -156,7 +157,7 @@ function redraw(){
  return `<tr><td>${i+1}</td><td>${input('date','date')}</td><td class="short">${input('job','text','工作号')}</td><td>${select('op',operations(),'工序')}</td><td>${select('model',models(r),'型号')}</td><td>${select('part',parts(r),'部件')}</td>
  <td><button class="scope" title="${esc(r.items.map(x=>x.scope).join('、'))}" onclick="choose(${i})" ${r.part?'':'disabled'}>⌄　${esc(label)}</button></td>
  <td class="num">${input('qty','number','件数')}</td><td>${select('place',places)}</td>${mode===2?'<td>'+select('dest',places.filter(x=>x!==r.place))+'</td>':''}
- <td class="operator">${team.control(r,i)}<span class="handle" title="向下拖动填充操作员" onpointerdown="drag(event,${i})"></span></td><td>${fmt(rates(r))}</td><td class="blue subtotal"></td><td class="short">${input('note','text','选填')}</td><td><button class="remove" title="移除行" onclick="rows().splice(${i},1);if(!rows().length)rows().push(blank());redraw()">×</button></td></tr>`
+ <td class="operator">${team.control(r,i)}</td><td>${fmt(rates(r))}</td><td class="blue subtotal"></td><td class="short">${input('note','text','选填')}</td><td><button class="remove" title="移除行" onclick="rows().splice(${i},1);if(!rows().length)rows().push(blank());redraw()">×</button></td></tr>`
  }).join('')
  total()
 }
@@ -173,7 +174,7 @@ function total(){
 }
 function change(i,k,v){
  let r=rows()[i];r[k]=v
- if(k==='op')r.model=''
+ if(k==='op'){r.model='';r.alloc=[];r.name=''}
  if(k==='op'||k==='model')r.part=''
  if(['op','model','part'].includes(k)){
   let m=matches(r);r.items=[]
@@ -183,13 +184,13 @@ function change(i,k,v){
  redraw()
  if(k==='part'&&v&&matches(r).length>0)choose(i)
 }
-function drag(e,i){
- e.preventDefault();let el=e.target,j=i,cells=[...document.querySelectorAll('.operator')]
- el.setPointerCapture(e.pointerId)
- el.onpointermove=ev=>{j=i;cells.forEach((c,k)=>{if(k>i&&ev.clientY>=c.getBoundingClientRect().top)j=k;c.classList.toggle('fill',k>i&&k<=j)})}
- el.onpointerup=()=>{for(let k=i+1;k<=j;k++)team.copy(rows()[i],rows()[k]);redraw()}
- el.onpointercancel=redraw
-}
+
+
+
+
+
+
+
 function pop(title,html){
  $('modal').innerHTML='<div class="row"><h2>'+esc(title)+'</h2><button class="remove" onclick="closePop()">✕</button></div>'+html
  $('modal').showModal()
@@ -281,7 +282,7 @@ function pick(restore){
  if(!Array.isArray(next.rules)||(!restore&&!next.rules.length)||!next.rules.every(rule)||!next.logs.every(x=>strings(x,['job','model','part','date','name','note'])&&qty(x)&&places.includes(x.place)&&types.includes(x.type)&&(x.type!=='转移'||places.includes(x.dest)&&x.dest!==x.place)&&x.items.every(rule)))throw Error()
  next.logs.sort((a,b)=>a.date.localeCompare(b.date));stock(next.logs)
  if(restore&&!team.canManage())throw Error()
- if(restore&&next.staff&&(!Array.isArray(next.staff)||!next.staff.every(x=>typeof x.id==='string'&&typeof x.name==='string'&&typeof x.active==='boolean')))throw Error()
+ if(restore&&next.staff&&(!Array.isArray(next.staff)||!next.staff.every(x=>typeof x.id==='string'&&typeof x.name==='string'&&typeof x.active==='boolean'&&(x.ops===undefined||Array.isArray(x.ops)&&x.ops.every(o=>['打磨','拆解'].includes(o))))))throw Error()
  if((restore||db.rules.length||drafts.flat().some(used))&&!confirm((restore?'将替换全部记录和标准。':'将更新工时标准。')+'未保存的行将清空，确认继续？'))return
  if(await save(next)){closePop();drafts=types.map(()=>Array.from({length:4},blank));go(0);toast('已导入 '+db.rules.length+' 条标准')}
  }catch{alert('导入失败，请检查文件类型、工时标准或库存流水。')}
@@ -397,11 +398,24 @@ async function writeRemote(a,next){
 'use strict'
 const team = (()=>{
  const positive=n=>Number.isSafeInteger(+n)&&+n>0
+ const ops=['打磨','拆解']
+ let tab='打磨'
  function roster(data=db){
-  if(Array.isArray(data.staff))return data.staff
-  return unique(data.logs.flatMap(r=>r.alloc?r.alloc.map(x=>x.name):[r.name]).filter(Boolean)).map(name=>({id:'legacy:'+name,name,active:true}))
+  const people=Array.isArray(data.staff)?data.staff:unique(data.logs.flatMap(r=>shares(r).map(x=>x.name)).filter(Boolean)).map(name=>({id:'legacy:'+name,name,active:true}))
+  if(people.every(p=>Array.isArray(p.ops)))return people
+  const seen=new Map()
+  for(let r of data.logs)for(let x of shares(r)){
+   let set=seen.get(x.id)||new Set()
+   for(let op of historyOp(r).split('、'))if(ops.includes(op))set.add(op)
+   seen.set(x.id,set)
+  }
+  return people.map(p=>Array.isArray(p.ops)?p:{...p,ops:[...(seen.get(p.id)||[])]})
  }
- function active(){return roster().filter(x=>x.active)}
+ function active(op){return roster().filter(x=>x.active&&x.ops.includes(op))}
+
+
+
+
  function canManage(){return !cloud||cloud.admin}
  const shares=r=>r.alloc??(r.name?[{id:'legacy:'+r.name,name:r.name,qty:+r.qty}]:[])
  const assigned=r=>shares(r).reduce((n,x)=>n+(x.name?+x.qty||0:0),0)
@@ -412,12 +426,12 @@ const team = (()=>{
   return shares(r).map(x=>x.name+':'+x.qty).join(';')
  }
  function decode(r,s,old){
-  if(old&&s===encode(old)&&+r.qty===+old.qty){r.name=old.name;if(old.alloc)r.alloc=old.alloc;return}
-  let workers=active()
+  if(old&&historyOp(old)===historyOp(r)&&s===encode(old)&&+r.qty===+old.qty){r.name=old.name;if(old.alloc)r.alloc=old.alloc;return}
+  let workers=active(historyOp(r))
   r.alloc=s.split(/[;；]/).map(piece=>{
    let [name,q,...rest]=piece.split(/[:：]/).map(a=>a.trim())
    let person=workers.find(x=>x.name===name)
-   if(!person)throw Error('操作员未启用或不在名单中：'+name)
+   if(!person)throw Error('操作员未启用或不在'+historyOp(r)+'名单中：'+name)
    if(rest.length||(!q&&s!==name)||!positive(q||r.qty))throw Error('请按 姓名:数量;姓名:数量 填写')
    return {id:person.id,name,qty:+(q||r.qty)}
   })
@@ -430,27 +444,29 @@ const team = (()=>{
   if(!a.length||a.some(x=>!x.name))return '请选择操作员'
   if(a.some(x=>!positive(x.qty)))return '每位操作员的数量须为正整数'
   if(unique(a.map(x=>x.id)).length!==a.length)return '同一操作员请合并数量'
-  if(a.some(x=>!active().some(p=>p.id===x.id&&p.name===x.name)))return '名单已变更，请重新选择操作员'
+  if(a.some(x=>!active(historyOp(r)).some(p=>p.id===x.id&&p.name===x.name)))return '名单已变更，请重新选择操作员'
   return ''
  }
  function personOptions(r,x){
-  let pool=active(),gone=x.id&&!pool.some(p=>p.id===x.id&&p.name===x.name)
+  let pool=active(historyOp(r)),gone=x.id&&!pool.some(p=>p.id===x.id&&p.name===x.name)
   return '<option value="">选操作员</option>'+(gone?'<option disabled selected>'+esc(x.name)+'（已变更）</option>':'')+
   pool.map(p=>'<option value="'+esc(p.id)+'" '+(p.id===x.id&&!gone?'selected':'')+' '+(shares(r).some(y=>y!==x&&y.id===p.id)?'disabled':'')+'>'+esc(p.name)+'</option>').join('')
  }
  function control(r,i){
-  if(!active().length&&!shares(r).length)return '<button class="link" onclick="go(4)">请先设置名单</button>'
+  const op=historyOp(r)
+  if(!ops.includes(op)&&!shares(r).length)return '<select disabled aria-label="操作员"><option>请先选择工序</option></select>'
+  if(!active(op).length&&!shares(r).length)return canManage()?'<button class="link" onclick="team.openList(&quot;'+op+'&quot;)">设置'+op+'名单</button>':'<small>请联系管理员设置'+op+'名单</small>'
   let a=shares(r)
   return (a.length?a:[{}]).map((x,j)=>'<div class="split"><select aria-label="操作员 '+(j+1)+'" onchange="team.pick('+i+','+j+',this.value)">'+personOptions(r,x)+'</select>'+
    '<input type="number" min="1" step="1" inputmode="numeric" aria-label="分配数量 '+(j+1)+'" placeholder="数量" '+(x.id?'':'disabled')+' value="'+esc(x.qty)+'" oninput="team.amount('+i+','+j+',this.value)">'+
    '<button class="remove" title="移除分配" onclick="team.drop('+i+','+j+')" '+(a.length?'':'disabled')+'>×</button></div>').join('')+
-   '<div class="under"><button onclick="team.add('+i+')" '+(!a.length||a.some(x=>!x.id)||a.length>=active().length?'disabled':'')+'>＋ 加人</button><output aria-live="polite"></output></div>'
+   '<div class="under"><button onclick="team.add('+i+')" '+(!a.length||a.some(x=>!x.id)||a.length>=active(historyOp(r)).length?'disabled':'')+'>＋ 加人</button><output aria-live="polite"></output></div>'
  }
  let editing=null
  const current=i=>i<0?editing:rows()[i]
  const paint=i=>i<0?paintEdit():redraw()
  function pick(i,j,id){
-  let r=current(i),p=active().find(x=>x.id===id)
+  let r=current(i),p=active(historyOp(r)).find(x=>x.id===id)
   if(!p)return drop(i,j)
   let q=r.alloc[j]?.qty||Math.max(0,+r.qty-assigned(r))||''
   r.alloc[j]={id:p.id,name:p.name,qty:q,auto:r.alloc.length<=1}
@@ -471,9 +487,9 @@ const team = (()=>{
  function follow(r){
   if(r.alloc?.length===1&&r.alloc[0].auto)r.alloc[0].qty=+r.qty||''
  }
- function copy(from,to){
-  to.alloc=structuredClone(from.alloc);follow(to);to.name=names(to)
- }
+
+
+
  function freeze(r){
   return {...r,name:names(r),alloc:r.alloc.map(({id,name,qty})=>({id,name,qty:+qty}))}
  }
@@ -554,12 +570,17 @@ const team = (()=>{
   $('allocError').textContent=''
  }
  function admin(){
-  let people=roster(),live=active(),groups=[...stats(db.logs).values()],manage=canManage()
+  if(!canManage())return
+  let people=roster(),live=active(tab),groups=[...stats(db.logs).values()],manage=true
+  let unassigned=people.filter(x=>!x.ops.length).length
+  let shown=people.map((x,i)=>({x,i})).filter(({x})=>tab==='待分组'?!x.ops.length:x.ops.includes(tab))
   $('editor').innerHTML='<div class="teamGrid"><section class="card"><div class="row pad"><h2>操作员名单</h2><span class="tag">'+live.length+' 人启用</span></div><div class="pad">'+
-    (manage?'<form id="addPerson" class="row"><input id="newName" maxlength="32" required placeholder="输入姓名或工号"><button class="primary">＋ 添加</button></form><small>停用后不再出现在新记录中。改名保留原有记录的姓名。</small>':'<small>共享台账仅仓库管理员可修改名单及限额。</small>')+
-    '<div class="scroll">'+(people.length?people.map((x,i)=>'<div class="line"><b>'+esc(x.name)+'</b><span class="tag '+(x.active?'green':'')+'">'+(x.active?'在用':'已停用')+'</span>'+(manage?'<button class="link end" data-edit="'+i+'">改名</button><button data-toggle="'+i+'">'+(x.active?'停用':'启用')+'</button>':'')+'</div>').join(''):'<div class="empty">暂无操作员</div>')+'</div></div></section>'+
+    '<div class="tabs">'+[...ops,...(unassigned||tab==='待分组'?['待分组']:[])].map(o=>'<button class="'+(tab===o?'active':'')+'" data-group="'+o+'">'+o+(o==='待分组'?' '+unassigned:'名单')+'</button>').join('')+'</div>'+
+    (tab==='待分组'?'<small>旧名单中没有工序记录的人员请先编辑分组。</small>':'<form id="addPerson" class="row" style="margin-top:12px"><input id="newName" maxlength="32" required placeholder="输入姓名或工号"><button class="primary">＋ 添加到'+tab+'</button></form><small>编辑可调整所属工序，停用将对两组生效。历史记录保留。</small>')+
+    '<div class="scroll">'+(shown.length?shown.map(({x,i})=>'<div class="line"><b>'+esc(x.name)+(x.ops.length===2?' · 两组':'')+'</b><span class="tag '+(x.active?'green':'')+'">'+(x.active?'在用':'已停用')+'</span>'+(manage?'<button class="link end" data-edit="'+i+'">编辑</button><button data-toggle="'+i+'">'+(x.active?'停用':'启用')+'</button>':'')+'</div>').join(''):'<div class="empty">暂无操作员</div>')+'</div></div></section>'+
     '<section class="card"><div class="row pad"><h2>工作号分配</h2><input id="findOrder" placeholder="搜索工作号或部件"></div><div class="pad"><small>同一工作号、部件、工序下的加工数量累计计算。默认上限为该部件累计接收量，未接收时取最大单行数量。无工作范围的收发与转移只检查本行。</small></div><div class="scroll" id="orderResults"></div></section></div>'
   $('list').innerHTML='<div class="row pad"><h2>员工工时</h2><div class="actions"><input id="teamDay" aria-label="查看日期" type="date" value="'+today()+'"><button id="teamAll">全部日期</button></div></div><div id="staffTotals" class="scroll"></div>'
+  $('staffTotals').insertAdjacentHTML('beforebegin','<div id="shiftSummary" class="row pad"></div>')
   function totals(){
    let rows=new Map()
    for(let r of db.logs){
@@ -571,6 +592,8 @@ const team = (()=>{
      rows.set(x.name,v)
     }
    }
+   let sums=[...rows.values()].reduce((a,b)=>a.map((x,i)=>x+b[i]),[0,0,0])
+   $('shiftSummary').innerHTML=['参与人数 '+rows.size+' 人','加工分配 '+fmt(sums[0])+' 件次','打磨 '+fmt(sums[2])+' h','拆解 '+fmt(sums[1])+' h','人均标准工时 '+fmt((sums[1]+sums[2])/(rows.size||1))+' h'].map(s=>'<span class="tag">'+s+'</span>').join('')
    $('staffTotals').innerHTML='<table><thead><tr><th>操作员</th><th>分配量</th><th>拆解 (h)</th><th>打磨 (h)</th><th>合计 (h)</th></tr></thead><tbody>'+[...rows].map(([name,[n,d,g]])=>'<tr><td>'+esc(name)+'</td><td>'+fmt(n)+'</td><td>'+fmt(d)+'</td><td>'+fmt(g)+'</td><td>'+fmt(d+g)+'</td></tr>').join('')+'</tbody></table>'+(rows.size?'':'<div class="empty">所选日期暂无加工记录</div>')
   }
   $('teamDay').onchange=totals;$('teamAll').onclick=()=>{$('teamDay').value='';totals()};totals()
@@ -590,26 +613,28 @@ const team = (()=>{
   }
   $('findOrder').oninput=orders;orders()
   if(!manage)return
-  async function update(i,name){
+  $('editor').querySelectorAll('[data-group]').forEach(b=>b.onclick=()=>{tab=b.dataset.group;admin()})
+  async function update(i,name,membership=[tab]){
+   if(!membership.length||membership.some(o=>!ops.includes(o)))return alert('请至少选择一个工序')
    name=name.trim()
-   if(!name||name.length>32||/[;；:：\n\r]/.test(name)||people.some((x,j)=>j!==i&&x.name===name))return alert('姓名应为 1–32 个字符，不能重复或包含冒号、分号。')
+   if(!name||name.length>32||/[;；:：\n\r]/.test(name)||people.some((x,j)=>j!==i&&x.name===name))return alert('姓名应为 1–32 个字符，不能包含冒号、分号。同名人员请在原名单点编辑，勾选另一工序。')
    let staff=structuredClone(people)
-   if(i<0)staff.push({id:crypto.randomUUID(),name,active:true})
-   else staff[i].name=name
+   if(i<0)staff.push({id:crypto.randomUUID(),name,active:true,ops:membership})
+    else Object.assign(staff[i],{name,ops:membership})
    if(await save({...db,staff})){closePop();render();toast('名单已保存')}
   }
-  $('addPerson').onsubmit=e=>{e.preventDefault();update(-1,$('newName').value)}
+  if($('addPerson'))  $('addPerson').onsubmit=e=>{e.preventDefault();update(-1,$('newName').value)}
   $('editor').querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>{
    let i=+b.dataset.edit
-   pop('修改操作员姓名','<form id="rename" class="row"><input maxlength="32" id="renameText" required value="'+esc(people[i].name)+'"><button class="primary">保存</button></form>')
-   $('rename').onsubmit=e=>{e.preventDefault();update(i,$('renameText').value)}
+   pop('编辑操作员','<form id="rename" class="row"><input maxlength="32" id="renameText" required value="'+esc(people[i].name)+'">'+ops.map(o=>'<label><input type="checkbox" value="'+o+'" '+(people[i].ops.includes(o)?'checked':'')+'>'+o+'</label>').join('')+'<button class="primary">保存</button></form>')
+   $('rename').onsubmit=e=>{e.preventDefault();update(i,$('renameText').value,[...$('rename').querySelectorAll('input:checked')].map(x=>x.value))}
   })
   $('editor').querySelectorAll('[data-toggle]').forEach(b=>b.onclick=async()=>{
    let staff=structuredClone(people),x=staff[b.dataset.toggle];x.active=!x.active
    if(await save({...db,staff}))render()
   })
  }
- return {roster,canManage,active,admin,assigned,shares,names,text,encode,decode,control,add,pick,drop,amount,copy,follow,freeze,mark,validate,guard,editAllocation}
+ return {openList(op){tab=op;go(4)},roster,canManage,active,admin,assigned,shares,names,text,encode,decode,control,add,pick,drop,amount,follow,freeze,mark,validate,guard,editAllocation}
 })()
 
 
