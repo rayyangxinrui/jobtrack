@@ -81,9 +81,12 @@ function render(){
  $('heading').innerHTML='<h1>'+pages[page]+'</h1><span class="muted">'+today()+'　·　'+(db.rules.length?db.rules.length+' 条工时标准':'尚未导入工时标准')+'</span>'
  metrics();editor()
 }
+function factoryCount(stockRows){
+ return new Set(stockRows.filter(r=>r.place==='工厂'&&r.qty>0).map(r=>r.job.trim())).size
+}
 function metrics(){
  let s=stock(db.logs)
- $('metrics').innerHTML=[...places,'今日工时'].map((p,i)=>`<div class="metric"><div class="icon">${icon(i)}</div><div><small>${p}${i<3?'库存':''}</small><br><strong>${fmt(i<3?s.filter(r=>r.place===p).reduce((n,r)=>n+r.qty,0):db.logs.filter(r=>r.date===today()).reduce((n,r)=>n+hours(r),0))}</strong><small>${i<3?'件':'小时'}</small></div></div>`).join('')
+ $('metrics').innerHTML=[...places,'今日工时'].map((p,i)=>`<div class="metric"><div class="icon">${icon(i)}</div><div><small>${p}${i<3?'库存':''}${i===0?' · 按工作号':''}</small><br><strong>${fmt(i===0?factoryCount(s):i<3?s.filter(r=>r.place===p).reduce((n,r)=>n+r.qty,0):db.logs.filter(r=>r.date===today()).reduce((n,r)=>n+hours(r),0))}</strong><small>${i<3?'件':'小时'}</small></div></div>`).join('')
 }
 function editor(){
  $('editor').innerHTML=!db.rules.length?'<div class="row card pad"><div><h2>导入工时标准</h2><small>首次使用请选择 JobTrack-99.json，共享模式下导入将更新团队标准。</small></div><button class="primary" onclick="pick(false)">选择标准文件</button></div>':''
@@ -182,7 +185,7 @@ function results(csv=false){
  if(csv)return download(pages[page]+today()+'.csv','\ufeff'+[heads,...data.map(values)].map(row=>row.map(s=>'"'+String(s).replace(/^(\s*[=+@-])/,"'$1").replaceAll('"','""')+'"').join(',')).join('\r\n'))
  if(!data.length){$('results').innerHTML='<div class="empty">'+icon(1)+'<p>'+(!page?'暂无记录，保存后将在这里显示':'暂无符合条件的数据')+'</p></div>';return}
  let shown=data.slice(0,page?limit:5)
- $('results').innerHTML='<div class="scroll"><table><thead><tr>'+heads.map(h=>'<th>'+h+'</th>').join('')+([1,2].includes(page)?'<th>操作</th>':'')+'</tr></thead><tbody>'+shown.map((r,i)=>'<tr>'+values(r).map((v,k)=>'<td class="'+([8,11].includes(k)||page===3&&[3,6].includes(k)?'wrap':'')+'">'+(k===1&&[0,2].includes(page)?'<span class="tag '+(v==='接收'?'green':'')+'">'+esc(v)+'</span>':esc(v)||'—')+'</td>').join('')+(page===2?'<td><button class="link" data-delete="'+i+'">撤销</button></td>':page===1?'<td>'+[1,2,3].map(m=>'<button class="link" data-row="'+i+'" data-m="'+m+'">'+types[m]+'</button>').join(' ')+'</td>':'')+'</tr>').join('')+'</tbody></table></div>'+(page?'<div class="row pad muted">共 '+data.length+' 条　'+(page===1?'合计 '+fmt(data.reduce((n,r)=>n+r.qty,0))+' 件':page===2?'合计 '+fmt(data.reduce((n,r)=>n+hours(r),0))+' 小时':'')+(data.length>limit?'<button onclick="limit+=100;results()">加载更多</button>':'')+'</div>':'')
+ $('results').innerHTML='<div class="scroll"><table><thead><tr>'+heads.map(h=>'<th>'+h+'</th>').join('')+([1,2].includes(page)?'<th>操作</th>':'')+'</tr></thead><tbody>'+shown.map((r,i)=>'<tr>'+values(r).map((v,k)=>'<td class="'+([8,11].includes(k)||page===3&&[3,6].includes(k)?'wrap':'')+'">'+(k===1&&[0,2].includes(page)?'<span class="tag '+(v==='接收'?'green':'')+'">'+esc(v)+'</span>':esc(v)||'—')+'</td>').join('')+(page===2?'<td><button class="link" data-delete="'+i+'">撤销</button></td>':page===1?'<td>'+[1,2,3].map(m=>'<button class="link" data-row="'+i+'" data-m="'+m+'">'+types[m]+'</button>').join(' ')+'</td>':'')+'</tr>').join('')+'</tbody></table></div>'+(page?'<div class="row pad muted">共 '+data.length+' 条　'+(page===1?((!filter||filter==='工厂'?'工厂库存 '+fmt(factoryCount(data))+' 件（按工作号）　':'')+'部件数量合计 '+fmt(data.reduce((n,r)=>n+r.qty,0))):page===2?'合计 '+fmt(data.reduce((n,r)=>n+hours(r),0))+' 小时':'')+(data.length>limit?'<button onclick="limit+=100;results()">加载更多</button>':'')+'</div>':'')
  $('results').querySelectorAll('[data-delete]').forEach(b=>b.onclick=async()=>{
  let t=shown[b.dataset.delete];if(!confirm('撤销 '+t.date+' 工作号 '+t.job+' 的'+t.type+'记录并重算库存和工时？'))return
  let logs=db.logs.filter(r=>r!==t)
@@ -203,7 +206,7 @@ function manage(){
  <div class="line"><span>完整备份<small>包含工时标准、库存流水和操作员信息，请妥善保管。</small></span><button class="primary" onclick="download('JobTrack-'+today()+'-backup.json',JSON.stringify(db))">下载备份</button></div>
  <div class="line"><span>从备份恢复<small>将替换当前台账全部数据。</small></span><button onclick="pick(true)">选择备份</button></div>
  <div class="line"><span>导入工时标准<small>选择标准 JSON 文件，保留已保存的历史工时。</small></span><button onclick="pick(false)">选择标准文件</button></div><br>
- <p>接收增加库存，发货扣减库存，转移只改变存放地点。同一批后续加工请使用「记工」。工时按勾选的单件工时之和乘实际数量计算。</p>`)
+ <p>工厂库存按在库工作号去重，同一工作号的部件全部出厂后才扣减 1 件。通用和哈物流按部件数量统计。同一批后续加工请使用「记工」。工时按勾选的单件工时之和乘实际数量计算。</p>`)
 }
 function pick(restore){
  let f=$('file');f.value=''
