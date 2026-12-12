@@ -38,8 +38,11 @@ footer{text-align:center;margin:22px auto}.wrap{white-space:normal;min-width:180
 @media(max-width:900px){.metrics{grid-template-columns:1fr 1fr;gap:15px}.metric{padding:0 5%;gap:8px}header{gap:3px;flex-wrap:wrap;height:auto;padding-top:9px}nav{order:3;width:100%;justify-content:space-around}nav button{height:42px;padding:4px 8px}main{margin:16px auto;width:95%}.pad{padding:12px}.tabs button{padding:6px 11px}.icon{width:33px;height:35px}strong{font-size:21px}.actions{gap:6px}h1{font-size:21px}.entry :is(select,input){min-width:85px}.entry .scope{min-width:145px}.entry td:first-child,.entry th:first-child{position:sticky;left:0;background:white;z-index:1}.actions input{max-width:165px}}
 @media(max-width:700px){header button{padding:5px;font-size:12px}.brand{font-size:16px;gap:4px}.brand svg{width:22px}#sync{order:4;width:100%}.metric{gap:6px}.entry input[type=date]{width:126px}}
 .entry select:disabled{color:#8997aa;cursor:not-allowed}.entry select[aria-label=op]{min-width:72px}.metric small{line-height:1.3}
+.xl .line{flex-wrap:wrap;margin-bottom:12px}.xl .line input{width:31%}.xl #exportX{width:100%;margin-bottom:9px}.diff{max-height:43vh;overflow:auto;overflow-wrap:anywhere;margin:10px 0}.diff span{min-width:0}.xl #feedback{color:#ad391a}.xl input,.xl select{padding:7px 6px}header{gap:2%}header button{padding-left:9px;padding-right:9px}
+@media(max-width:1080px){header{height:auto;flex-wrap:wrap;padding-top:9px}nav{order:3;width:100%;justify-content:space-around}nav button{height:42px;padding:4px 8px}}
+@media(max-width:600px){header{padding:6px 2% 0;gap:2px}header button{padding:5px 4px;font-size:12px}header .brand{font-size:14px}.xl .line input{flex:1;min-width:95px}#sync{order:4;width:100%}}
 </style>
-<header><div class="brand"><svg viewBox="0 0 32 32" fill="none" stroke="#68b6ff" stroke-width="2.6" stroke-linejoin="round"><path d="M2 9 16 2 30 9 16 16Z" fill="#4187ed"/><path d="m2 15 14 7 14-7M2 22l14 7 14-7" stroke="white"/></svg>JobTrack</div><nav id="nav"></nav><button hidden class="end" id="sync" onclick="refresh(true)"></button><button class="end" id="conn" onclick="toggle()">连接共享台账</button><button onclick="manage()">数据管理</button></header>
+<header><div class="brand"><svg viewBox="0 0 32 32" fill="none" stroke="#68b6ff" stroke-width="2.6" stroke-linejoin="round"><path d="M2 9 16 2 30 9 16 16Z" fill="#4187ed"/><path d="m2 15 14 7 14-7M2 22l14 7 14-7" stroke="white"/></svg>JobTrack</div><nav id="nav"></nav><button hidden class="end" id="sync" onclick="refresh(true)"></button><button class="end" id="conn" onclick="toggle()">连接共享台账</button><button onclick="XL.menu()">Excel 管理</button><button onclick="manage()">数据管理</button></header>
 <main><div id="heading" class="row"></div><div class="metrics" id="metrics"></div><div id="editor"></div><section class="card" id="list"></section><footer>本机试用 · 数据仅保存在当前浏览器 · 请定期在「数据管理」中下载备份</footer></main>
 <dialog id="modal"></dialog><div id="toast" hidden></div><input type="file" id="file" accept=".json" hidden>
 <script>
@@ -90,7 +93,7 @@ function metrics(){
  $('metrics').innerHTML=[...places,'今日工时'].map((p,i)=>`<div class="metric"><div class="icon">${icon(i)}</div><div><small>${p}${i<3?'库存':''}${i===0?' · 按工作号＋部件':''}</small><br><strong>${fmt(i===0?factoryCount(s):i<3?s.filter(r=>r.place===p).reduce((n,r)=>n+r.qty,0):db.logs.filter(r=>r.date===today()).reduce((n,r)=>n+hours(r),0))}</strong><small>${i<3?'件':'小时'}</small></div></div>`).join('')
 }
 function editor(){
- $('editor').innerHTML=!db.rules.length?'<div class="row card pad"><div><h2>导入工时标准</h2><small>请连接共享台账或导入 JobTrack-99.json，加载后即可选择工序、型号和部件。</small></div><button class="primary" onclick="pick(false)">选择标准文件</button></div>':''
+ $('editor').innerHTML=!db.rules.length?'<div class="row card pad"><div><h2>导入工时标准</h2><small>连接共享台账，或在「Excel 管理」中导入拆解和打磨工时表。</small></div><div class="actions"><button onclick="pick(false)">选择标准文件</button><button class="primary" onclick="XL.menu()">导入 Excel</button></div></div>':''
  if(!cloud)$('editor').insertAdjacentHTML('afterbegin','<div class="warning row">本机试用 · 当前记录不会同步给其他人<button class="link" onclick="login()">连接共享台账 →</button></div>')
  if(!page)edit()
  listing()
@@ -214,7 +217,7 @@ function results(csv=false){
  })
 }
 function download(name,text){
- let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type:name.endsWith('csv')?'text/csv;charset=utf-8':'application/json'}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)
+ let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type:name.endsWith('xlsx')?'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':name.endsWith('csv')?'text/csv;charset=utf-8':'application/json'}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)
 }
 function manage(){
  pop('数据管理',`<p class="muted">${cloud?'共享台账':'本机试用'}已保存 ${db.logs.length} 条记录、${db.rules.length} 条标准。更换电脑、清除浏览器数据或更换网址前请下载备份。未提交的行不会保存。</p>
@@ -347,4 +350,4 @@ async function writeRemote(a,next){
 window.onbeforeunload=e=>{if(drafts.flat().some(used)){e.preventDefault();e.returnValue=true}}
 render()
 if(location.protocol!=='file:')login()
-</script></html>
+</script><script src="./exceljs.min.js"></script><script src="./excel.js"></script></html>

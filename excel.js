@@ -1,0 +1,256 @@
+'use strict'
+const XL=(()=>{
+ const opNames=['拆解','打磨'], rh=['工序','型号','部件','标准数量','工作范围','单件工时','备注','标准编号','版本'], lh=['日期','类型','工作号','工序','型号','部件','数量','现存地','转入地','操作员','工作范围编号','备注','工作范围（参考）','单件工时','总工时','记录编号','版本']
+ const ruleRow=x=>[x.op,x.model,x.part,x.qty,x.scope,x.rate,x.note||'']
+ const logRow=x=>[x.date,x.type,x.job,historyOp(x),x.model,x.part,x.qty,x.place,x.type==='转移'?x.dest:'',x.name,x.items.map(t=>t.id).join(';'),x.note||'']
+ const json=JSON.stringify, same=(a,b)=>json(a)===json(b)
+ const stamp=x=>{
+  let h=2166136261,k=5381
+  for(let c of json(x.items?[logRow(x),x.items.map(ruleRow)]:ruleRow(x))){h=Math.imul(h^c.codePointAt(0),16777619);k=Math.imul(k,33)^c.codePointAt(0)}
+  return 'v'+(h>>>0).toString(16)+'-'+(k>>>0).toString(16)
+ }
+ const sum=(a,f)=>+a.reduce((n,x)=>n+f(x),0).toFixed(4)
+ const need=(ok,msg)=>{if(!ok)throw Error(msg)}
+ function menu(){
+  pop('Excel 管理','<div class="xl"><p class="muted">'+(cloud?'共享台账 · 确认后同步给团队':'本机试用 · 可先导入两份原始工时表')+'</p>'+
+  '<div class="line"><span><b>导出 Excel</b><small>完整台账含三地库存、员工工时和两张标准表。</small></span><select id="kind"><option>完整台账</option><option>生产记录</option><option>工时标准</option><option>空白录入模板</option></select></div>'+
+  '<div id="limits"><div class="line"><span>记录日期</span><input aria-label="起始日期" type="date" id="since">至<input aria-label="结束日期" type="date" id="until"></div>'+
+  '<div class="line"><input id="wo" placeholder="工作号"><input id="worker" placeholder="操作员"><select id="operation">'+opts(opNames,'','全部工序')+'</select></div><p class="muted">筛选仅影响生产记录和员工工时。库存显示导出时的全部结存。</p></div>'+
+  '<button class="primary" id="exportX">下载 .xlsx</button>'+
+  '<div class="line"><span><b>导入生产记录</b><small>使用本站导出的生产记录或空白模板。库存和员工工时自动重算。</small></span><button id="inLogs">选择记录表</button></div>'+
+  '<div class="line"><span><b>导入工时标准</b><small>支持原拆解表、打磨表或本站标准表，可同时选两份文件。保留历史工时。</small></span><button id="inRules">选择工时表</button></div>'+
+  '<p class="muted">仅支持 .xlsx。完整工作簿的记录与标准分别导入。先预览再确认，未列出的数据不会删除。确认时自动下载导入前的 JSON 备份。</p><div id="feedback" role="alert"></div></div>')
+  $('kind').onchange=()=>$('limits').hidden=$('kind').selectedIndex>=2
+  $('exportX').onclick=()=>run(exportBook)
+  $('inLogs').onclick=()=>pickX(false)
+  $('inRules').onclick=()=>pickX(true)
+ }
+ async function run(fn){
+  let el=$('feedback');el.textContent='正在处理…'
+  let buttons=[...$('modal').querySelectorAll('button')];buttons.forEach(b=>b.disabled=true)
+  try{need(window.ExcelJS,'Excel 组件加载失败，请刷新网页。');await fn();el.textContent=''}
+  catch(e){el.textContent=e.message||'文件无法解析，请检查格式。'}
+  finally{buttons.forEach(b=>b.disabled=false)}
+ }
+ const fill=color=>({type:'pattern',pattern:'solid',fgColor:{argb:'FF'+color}})
+ function table(book,title,heads,widths,values,hint,hidden=[],color='195CB7'){
+  let sh=book.addWorksheet(title,{views:[{state:'frozen',ySplit:3,xSplit:1}],properties:{tabColor:{argb:'FF'+color}}})
+  widths.forEach((n,i)=>{let col=sh.getColumn(i+1);col.width=n;col.hidden=hidden.includes(i+1)})
+  for(let j of [1,2]){
+   sh.mergeCells(j,1,j,widths.length-hidden.length)
+   let c=sh.getCell(j,1);c.value=j===1?'JobTrack    /    '+title+'      ·      '+today():hint
+   c.font={name:'Microsoft YaHei',size:j===1?14:10,bold:j===1,color:{argb:j===1?'FFFFFFFF':'FF385471'}}
+   c.fill=fill(j===1?'122F50':'E8F1FC');c.alignment={vertical:'middle',indent:1,wrapText:true}
+   sh.getRow(j).height=j===1?32:38
+  }
+  let h=sh.addRow(heads);h.height=25
+  h.eachCell(c=>{c.fill=fill(color);c.font={bold:true,color:{argb:'FFFFFFFF'},name:'Microsoft YaHei'};c.alignment={vertical:'middle',indent:1}})
+  for(let a of values){
+   let r=sh.addRow(a);r.height=32
+   r.eachCell((c,i)=>{
+    c.alignment={vertical:'middle',wrapText:true}
+    if(r.number%2===0)c.fill=fill('F0F6FB')
+    if(typeof c.value==='number')c.numFmt=Number.isInteger(c.value)?'0':'0.00##'
+    if(typeof c.value==='string'&&c.value.length>widths[i-1]/2)r.height=Math.min(160,Math.max(r.height,17*Math.ceil(c.value.length*2/widths[i-1])))
+   })
+  }
+  sh.autoFilter={from:{row:3,column:1},to:{row:Math.max(4,values.length+3),column:heads.length}}
+  return sh
+ }
+ function list(sh,col,a){sh.dataValidations.add(col+'4:'+col+'2003',{type:'list',allowBlank:true,showErrorMessage:true,error:'请使用下拉选项',formulae:['"'+a.join(',')+'"']})}
+ async function exportBook(){
+  let b=new ExcelJS.Workbook(),kind=$('kind').selectedIndex,title=$('kind').value,from=$('since').value,to=$('until').value,op=$('operation').value
+  let logs=[]
+  if(kind<2){
+   need(!from||!to||from<=to,'起始日期不能晚于结束日期')
+   logs=db.logs.filter(x=>(!from||x.date>=from)&&(!to||x.date<=to)&&x.job.includes($('wo').value.trim())&&x.name.includes($('worker').value.trim())&&(!op||historyOp(x).includes(op)))
+  }
+  if(kind!==2){
+   let sh=table(b,'生产记录',lh,[17,13,18,15,14,17,12,14,14,16,26,28,48,15,16,40,24],logs.map(x=>[...logRow(x),x.items.map(v=>v.scope).join(' / '),+rates(x).toFixed(4),+hours(x).toFixed(4),x.id,stamp(x)]),
+   '从第 4 行开始填写。新增请用空行，勿复制隐藏编号。工作范围编号见标准表，多项用分号分隔。「记工」必填编号，其他类型可留空。M–O 列为导出快照，导入时自动重算。',[16,17])
+   for(let [c,a] of [['B',types],['D',opNames],['H',places],['I',places]])list(sh,c,a)
+   for(let c of ['A','C','K'])sh.getColumn(c).numFmt='@'
+   if(kind<2){
+    let people=new Map()
+    for(let x of logs){let a=people.get(x.name)||[];a.push(x);people.set(x.name,a)}
+    table(b,'员工工时',['操作员','记录数','拆解工时','打磨工时','总工时'],[23,16,19,19,19],[...people].map(([name,a])=>[name,a.length,...opNames.map(o=>sum(a,x=>sum(x.items.filter(v=>v.op===o),v=>v.rate*x.qty))),sum(a,hours)]),'按本次导出的生产记录汇总，单位为小时。合计 '+fmt(sum(logs,hours))+' 小时。',[],'087C73')
+   }
+  }
+  if(kind===0){
+   let s=stock(db.logs)
+   for(let place of places){
+    let a=s.filter(x=>x.place===place)
+    table(b,place+'库存',['工作号','型号','部件','现存地','实存数量'],[22,16,22,18,16],a.map(x=>[x.job,x.model,x.part,x.place,x.qty]),(place==='工厂'?'按工作号＋部件去重，共 '+factoryCount(a)+' 件。':'')+'实存数量合计 '+sum(a,x=>x.qty)+'。此表仅供查看，库存调整请导入生产记录。',[],'087C73')
+   }
+  }
+  for(let o of opNames){
+   let sh=table(b,o+'工时标准',rh,[12,17,20,16,58,17,34,40,22],db.rules.filter(x=>x.op===o).map(x=>[...ruleRow(x),x.id,stamp(x)]),'标准编号用于引用已有项目，请勿修改。新增请留空编号，导入后重新导出即可查看新编号。标准数量为正整数，单件工时最多 4 位小数。',[9],'5156A5')
+   sh.getColumn('B').numFmt='@';sh.getColumn('C').numFmt='@';list(sh,'A',[o])
+  }
+  let data=await b.xlsx.writeBuffer()
+  download('JobTrack-'+title+'-'+today()+'.xlsx',data)
+ }
+ function pickX(isRule){
+  let f=document.createElement('input');f.type='file';f.accept='.xlsx';f.multiple=isRule
+  f.onchange=()=>{if(f.files.length)run(()=>preview([...f.files],isRule))}
+  f.click()
+ }
+ function value(cell){
+  let v=cell.value
+  if(v===null||v===undefined)return ''
+  if(v instanceof Date)return v.toISOString().slice(0,10)
+  if(v.richText)return v.richText.map(t=>t.text).join('').trim()
+  need(typeof v==='number'||typeof v==='string','第 '+cell.col+' 列含公式、链接或错误值，请粘贴为普通值')
+  return String(v).trim()
+ }
+ function dateOf(s){
+  let m=s.match(/^(\d{4})[-/.年](\d{1,2})[-/.月](\d{1,2})日?$/)
+  need(m,'日期请填写为 YYYY-MM-DD')
+  let d=m[1]+'-'+m[2].padStart(2,'0')+'-'+m[3].padStart(2,'0')
+  need(!isNaN(Date.parse(d))&&new Date(d).toISOString().startsWith(d),'日期无效')
+  return d
+ }
+ function quantity(v){
+  need(/^\d+$/.test(v)&&+v>0&&Number.isSafeInteger(+v),'数量须为正整数')
+  return +v
+ }
+ function checkZip(buf){
+  let v=new DataView(buf),i=v.byteLength-22
+  for(;i>=Math.max(0,v.byteLength-65557)&&v.getUint32(i,true)!==0x06054b50;i--){}
+  need(i>=0&&v.getUint32(i,true)===0x06054b50,'不是有效的 .xlsx 文件')
+  let count=v.getUint16(i+10,true),j=v.getUint32(i+16,true),total=0
+  need(count>0&&count<=500,'文件结构过大')
+  for(let n=0;n<count;n++){
+   need(j+46<=i&&v.getUint32(j,true)===0x02014b50,'压缩目录不完整')
+   total+=v.getUint32(j+24,true);j+=46+v.getUint16(j+28,true)+v.getUint16(j+30,true)+v.getUint16(j+32,true)
+  }
+  need(total<=50000000,'工作簿解压后超过 50 MB，请拆分')
+ }
+ const ruleKey=x=>json([x.op,x.model,x.part,x.scope,x.qty])
+ const description=x=>x.items?[x.date,x.type,x.job,x.op,x.model,x.part,x.qty,x.place,x.dest,x.name,x.items.map(y=>y.id).join(';'),x.note].filter(Boolean).join(' · '):[x.op,x.model,x.part,x.qty,x.scope,x.rate+' h',x.note].filter(Boolean).join(' · ')
+ async function preview(files,isRule){
+  need(files.length<=(isRule?2:1),'请选择一份记录表或最多两份标准表')
+  need(!drafts.flat().some(used),'请先保存或清空各录入页的草稿，再导入 Excel。')
+  let base=db,source=isRule?base.rules:base.logs,fields=isRule?ruleRow:logRow,byId=new Map(source.map(x=>[x.id,x])),next=new Map(byId)
+  let existing=new Map(source.map(x=>[isRule?ruleKey(x):json(logRow(x)),x])),seen=new Set(),errors=[],changes=[],unchanged=0,ignored=0
+  let standardById=new Map(base.rules.map(x=>[x.id,x]))
+  function add(x,id,rev,loc,legacy,preferred){
+   let key=isRule?ruleKey(x):json(logRow(x))
+   let old=id?byId.get(id):existing.get(key)
+   if(legacy&&!old&&preferred&&byId.has(preferred)){
+    const before=byId.get(preferred)
+    if(before.op===x.op&&before.model===x.model&&before.part===x.part&&before.scope===x.scope)old=before
+   }
+   if(id&&!old){
+    need(!byId.size,'编号不存在或已被撤销，请用最新导出表核对')
+    need(!existing.has(key),'相同内容已有不同编号')
+   }
+   if(old&&isRule)need(old.op===x.op,'标准编号与工序不符')
+   if(!id&&!isRule&&old){ignored++;return}
+   let marker=id||old?.id||key
+   need(!seen.has(marker),'同一编号或相同的新行在文件中重复')
+   seen.add(marker)
+   if(old&&same(fields(old),fields(x))){unchanged++;return}
+   if(old&&id)need(stamp(old)===rev,'这条数据在导出后已被修改，请重新导出')
+   if(old&&isRule&&!legacy&&!id)need(false,'已有标准需保留标准编号，请重新导出')
+   if(isRule&&!old&&!id&&legacy){
+    let similar=source.filter(t=>t.model===x.model&&t.part===x.part&&t.op===x.op&&t.scope===x.scope)
+    if(similar.length)need(false,'相同工作范围已有其他标准数量。请在网站导出的标准表中保留编号修改，或留空编号新增。')
+   }
+   x.id=old?.id||id||(preferred&&!next.has(preferred)&&preferred)||(isRule?(x.op==='拆解'?'D':'G')+crypto.randomUUID().slice(0,8):crypto.randomUUID())
+   next.set(x.id,x)
+   changes.push({loc,old,x})
+  }
+  function processLog(a,loc){
+   let [date,type,job,op,model,part,q,place,dest,name,ids,note,,,,id,rev]=a
+   let old=id?byId.get(id):null
+   need(!rev||id,'记录编号缺失，请重新导出或用空白行新增')
+   need(job&&model&&part&&name,'缺少工作号、型号、部件或操作员')
+   need(types.includes(type)&&places.includes(place),'类型或现存地无效')
+   need(type==='转移'?places.includes(dest)&&place!==dest:!dest,'仅转移需填写转入地，且须与现存地不同')
+   let codes=ids?ids.split(/[;；,，、\n]+/).map(v=>v.trim()).filter(Boolean):[]
+   need(unique(codes).length===codes.length,'工作范围编号重复')
+   let x={date:dateOf(date),type,job,op,model,part,qty:quantity(q),place,dest,name,note,items:[]}
+   let historical=old&&historyOp(old)===op&&old.model===model&&old.part===part
+   need(historical||opNames.includes(op)&&matches(x).length,'工序、型号和部件不匹配，请先导入对应工时标准')
+   need(type!=='记工'||codes.length,'记工必须填写工作范围编号')
+   x.items=codes.map(code=>{
+    let v=historical&&old.items.find(y=>y.id===code)
+    if(v)return v
+    v=standardById.get(code)
+    need(v&&v.op===op&&v.model===model&&v.part===part,'工作范围编号 '+code+' 无效或不匹配')
+    return v
+   })
+   need(!x.items.some((u,i)=>x.items.slice(0,i).some(v=>v.op===u.op&&v.scope===u.scope&&v.qty!==u.qty)),'同一工作范围不同数量标准须分行记录')
+   if(old&&!old.op&&historical)delete x.op
+   add(x,id,rev,loc,false)
+  }
+  for(let file of files){
+   need(/\.xlsx$/i.test(file.name)&&file.size<=10000000,'仅支持 10 MB 以内的 .xlsx')
+   let buf=await file.arrayBuffer();checkZip(buf)
+   let book=new ExcelJS.Workbook()
+   await book.xlsx.load(buf,{ignoreNodes:['dataValidations','conditionalFormatting','drawing','picture','extLst']})
+   let found=false
+   for(let sh of book.worksheets){
+    let read=(i,n)=>Array.from({length:n},(_,k)=>value(sh.getCell(i,k+1)))
+    let op=opNames.find(o=>sh.name===o+'工时标准'),legacy=false
+    if(isRule){
+     if(!op){
+      let h=read(2,6).map(v=>v.replace(/\s/g,''))
+      if(h[0]!=='序号')continue
+      if(h[3]==='工作范围'&&h[4]==='工时')op='打磨'
+      else if(h[3]==='数量'&&h[4]==='工作范围'&&h[5]==='每只工时')op='拆解'
+      else continue
+      legacy=true
+     }else need(same(read(3,rh.length),rh),sh.name+' 表头或隐藏列被修改，请重新下载模板')
+    }else{
+     if(sh.name!=='生产记录')continue
+     need(same(read(3,lh.length),lh),'生产记录表头或隐藏列被修改，请重新下载模板')
+    }
+    found=true
+    need(sh.rowCount<=50003,'每张表最多 5 万行，请分批处理')
+    for(let i=legacy?3:4;i<=sh.rowCount;i++){
+     let loc=sh.name+' 第 '+i+' 行'
+     try{
+      let a=read(i,legacy?8:isRule?rh.length:lh.length)
+      if(!a.some(Boolean))continue
+      if(!isRule){processLog(a,loc);continue}
+      let originalId=legacy&&/^\d+$/.test(a[0])?(op==='打磨'?'G':'D')+a[0]:''
+      if(legacy)a=op==='打磨'?[op,a[1],a[2],a[5],a[3],a[4],a[6],'','']:[op,a[1],a[2],a[3],a[4],a[5],[a[6],a[7]].filter(Boolean).join(' '),'','']
+      let [o,model,part,q,scope,rate,note,id,rev]=a
+      need(!rev||id,'标准编号缺失，请重新导出或用空白行新增')
+      need(o===op&&model&&part&&scope,'工序错误或缺少型号、部件、工作范围')
+      need(/^\d+(\.\d{1,4})?$/.test(rate)&&Number.isFinite(+rate),'单件工时须为非负数字，最多 4 位小数')
+      add({op,model,part,qty:quantity(q),scope,rate:+rate,note},id,rev,loc,legacy,originalId)
+     }catch(e){errors.push(loc+' · '+e.message)}
+    }
+   }
+   need(found,file.name+' 未找到对应工作表，请检查导入类型和模板')
+  }
+  let records=[...next.values()]
+  if(isRule&&unique(records.map(ruleKey)).length!==records.length)errors.push('工时标准重复，请核对相同工序、型号、部件、工作范围和标准数量的记录')
+  if(!isRule)records.sort((a,b)=>a.date.localeCompare(b.date))
+  let candidate=isRule?{...base,rules:records}:{...base,logs:records}
+  let balance=''
+  try{balance='工厂库存 '+factoryCount(stock(base.logs))+' → '+factoryCount(stock(candidate.logs))+' 件'}catch(e){errors.push(e.message)}
+  let modified=changes.filter(c=>c.old).length
+  let allowed=!errors.length&&changes.length
+  pop('核对'+(isRule?'工时标准':'生产记录'),'<div class="xl"><p class="muted">'+(cloud?'共享台账':'本机试用')+' · '+balance+'</p>'+
+  '<p><b>新增 '+(changes.length-modified)+'　修改 '+modified+'　不变 '+unchanged+'　异常 '+errors.length+'</b></p>'+
+  (ignored?'<p>已跳过 '+ignored+' 条与现有记录相同的无编号行。</p>':'')+
+  '<div class="diff">'+errors.map(s=>'<p class="warning">'+esc(s)+'</p>').join('')+
+  changes.map(({loc,old,x})=>'<div class="line"><span><b>'+esc(loc)+' · '+(old?'修改':'新增')+'</b>'+(old?'<small>原　'+esc(description(old))+'</small>':'')+'<br>'+esc(description(x))+'</span></div>').join('')+'</div>'+
+  '<p class="muted">'+(errors.length?'整批尚未导入，请修正异常后重新选择文件。':allowed?'保留其他记录和历史工时。确认后会下载备份并写入当前台账。':'没有需要写入的变更。')+'</p>'+
+  '<div class="row"><button id="backX">返回</button><button class="primary" id="applyX" '+(allowed?'':'disabled')+'>确认导入</button></div></div>')
+  $('backX').onclick=menu
+  $('applyX').onclick=async()=>{
+   if(!allowed||base!==db||busy)return
+   $('applyX').disabled=true
+   download('JobTrack-导入前-'+new Date().toISOString().replace(/[:.]/g,'-')+'.json',json(base))
+   if(await save(candidate)){closePop();go(isRule?3:2);toast('导入成功，已更新 '+changes.length+' 条')}
+   else{closePop();toast('未确认保存，请先同步再核对')}
+  }
+ }
+ return {menu}
+})()
+
