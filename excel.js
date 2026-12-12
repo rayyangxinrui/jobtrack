@@ -2,7 +2,7 @@
 const XL=(()=>{
  const opNames=['拆解','打磨'], rh=['工序','型号','部件','标准数量','工作范围','单件工时','备注','标准编号','版本'], lh=['日期','类型','工作号','工序','型号','部件','数量','现存地','转入地','操作员','工作范围编号','备注','工作范围（参考）','单件工时','总工时','记录编号','版本']
  const ruleRow=x=>[x.op,x.model,x.part,x.qty,x.scope,x.rate,x.note||'']
- const logRow=x=>[x.date,x.type,x.job,historyOp(x),x.model,x.part,x.qty,x.place,x.type==='转移'?x.dest:'',x.name,x.items.map(t=>t.id).join(';'),x.note||'']
+ const logRow=x=>[x.date,x.type,x.job,historyOp(x),x.model,x.part,x.qty,x.place,x.type==='转移'?x.dest:'',team.encode(x),x.items.map(t=>t.id).join(';'),x.note||'']
  const json=JSON.stringify, same=(a,b)=>json(a)===json(b)
  const stamp=x=>{
   let h=2166136261,k=5381
@@ -66,14 +66,17 @@ const XL=(()=>{
    logs=db.logs.filter(x=>(!from||x.date>=from)&&(!to||x.date<=to)&&x.job.includes($('wo').value.trim())&&x.name.includes($('worker').value.trim())&&(!op||historyOp(x).includes(op)))
   }
   if(kind!==2){
-   let sh=table(b,'生产记录',lh,[17,13,18,15,14,17,12,14,14,16,26,28,48,15,16,40,24],logs.map(x=>[...logRow(x),x.items.map(v=>v.scope).join(' / '),+rates(x).toFixed(4),+hours(x).toFixed(4),x.id,stamp(x)]),
-   '从第 4 行开始填写。新增请用空行，勿复制隐藏编号。工作范围编号见标准表，多项用分号分隔。「记工」必填编号，其他类型可留空。M–O 列为导出快照，导入时自动重算。',[16,17])
+   let sh=table(b,'生产记录',lh,[17,13,18,15,14,17,12,14,14,32,26,28,48,15,16,40,24],logs.map(x=>[...logRow(x),x.items.map(v=>v.scope).join(' / '),+rates(x).toFixed(4),+hours(x).toFixed(4),x.id,stamp(x)]),
+   '从第 4 行起填。操作员须在名单内，单人可填姓名，多人填 姓名:10;姓名:8。新增请用空行。工作范围编号见标准表，多项用分号分隔。「记工」必填编号，其他类型可留空。M–O 列为导出快照，导入时自动重算。',[16,17])
    for(let [c,a] of [['B',types],['D',opNames],['H',places],['I',places]])list(sh,c,a)
    for(let c of ['A','C','K'])sh.getColumn(c).numFmt='@'
    if(kind<2){
     let people=new Map()
-    for(let x of logs){let a=people.get(x.name)||[];a.push(x);people.set(x.name,a)}
-    table(b,'员工工时',['操作员','记录数','拆解工时','打磨工时','总工时'],[23,16,19,19,19],[...people].map(([name,a])=>[name,a.length,...opNames.map(o=>sum(a,x=>sum(x.items.filter(v=>v.op===o),v=>v.rate*x.qty))),sum(a,hours)]),'按本次导出的生产记录汇总，单位为小时。合计 '+fmt(sum(logs,hours))+' 小时。',[],'087C73')
+    for(let x of logs)for(let person of team.shares(x)){
+     if(!person.name.includes($('worker').value.trim()))continue
+     let a=people.get(person.name)||[];a.push({...x,alloc:[person],qty:person.qty});people.set(person.name,a)
+    }
+    table(b,'员工工时',['操作员','记录数','加工分配量','拆解工时','打磨工时','总工时'],[23,16,17,19,19,19],[...people].map(([name,a])=>[name,a.length,sum(a,x=>x.items.length?x.qty:0),...opNames.map(o=>sum(a,x=>sum(x.items.filter(v=>v.op===o),v=>v.rate*x.qty))),sum(a,hours)]),'按本次导出的生产记录汇总，单位为小时。合计 '+fmt(sum([...people.values()].flat(),hours))+' 小时。',[],'087C73')
    }
   }
   if(kind===0){
@@ -127,7 +130,7 @@ const XL=(()=>{
   need(total<=50000000,'工作簿解压后超过 50 MB，请拆分')
  }
  const ruleKey=x=>json([x.op,x.model,x.part,x.scope,x.qty])
- const description=x=>x.items?[x.date,x.type,x.job,x.op,x.model,x.part,x.qty,x.place,x.dest,x.name,x.items.map(y=>y.id).join(';'),x.note].filter(Boolean).join(' · '):[x.op,x.model,x.part,x.qty,x.scope,x.rate+' h',x.note].filter(Boolean).join(' · ')
+ const description=x=>x.items?[x.date,x.type,x.job,x.op,x.model,x.part,x.qty,x.place,x.dest,team.encode(x),x.items.map(y=>y.id).join(';'),x.note].filter(Boolean).join(' · '):[x.op,x.model,x.part,x.qty,x.scope,x.rate+' h',x.note].filter(Boolean).join(' · ')
  async function preview(files,isRule){
   need(files.length<=(isRule?2:1),'请选择一份记录表或最多两份标准表')
   need(!drafts.flat().some(used),'请先保存或清空各录入页的草稿，再导入 Excel。')
@@ -183,6 +186,7 @@ const XL=(()=>{
    })
    need(!x.items.some((u,i)=>x.items.slice(0,i).some(v=>v.op===u.op&&v.scope===u.scope&&v.qty!==u.qty)),'同一工作范围不同数量标准须分行记录')
    if(old&&!old.op&&historical)delete x.op
+   team.decode(x,name,old)
    add(x,id,rev,loc,false)
   }
   for(let file of files){
@@ -231,6 +235,7 @@ const XL=(()=>{
   if(isRule&&unique(records.map(ruleKey)).length!==records.length)errors.push('工时标准重复，请核对相同工序、型号、部件、工作范围和标准数量的记录')
   if(!isRule)records.sort((a,b)=>a.date.localeCompare(b.date))
   let candidate=isRule?{...base,rules:records}:{...base,logs:records}
+  let limitError=team.guard(candidate);if(limitError)errors.push(limitError)
   let balance=''
   try{balance='工厂库存 '+factoryCount(stock(base.logs))+' → '+factoryCount(stock(candidate.logs))+' 件'}catch(e){errors.push(e.message)}
   let modified=changes.filter(c=>c.old).length
