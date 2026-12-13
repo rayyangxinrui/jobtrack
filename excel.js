@@ -1,12 +1,13 @@
 'use strict'
 const XL=(()=>{
- const opNames=['拆解','打磨'], rh=['工序','型号','部件','标准数量','工作范围','单件工时','备注','标准编号','版本'], lh=['日期','类型','工作号','工序','型号','部件','数量','现存地','转入地','操作员','工作范围编号','备注','工作范围（参考）','单件工时','总工时','记录编号','版本','关联入库编号']
+ const opNames=['拆解','打磨'], rh=['工序','型号','部件','标准数量','工作范围','单件工时','备注','标准编号','版本'], lh=['日期','类型','工作号','工序','型号','部件','数量','现存地','转入地','操作员','工作范围编号','备注','工作范围（参考）','单件工时','总工时','记录编号','版本','关联入库编号','返厂原因','关联发货编号']
  const ruleRow=x=>[x.op,x.model,x.part,x.qty,x.scope,x.rate,x.note||'']
- const logRow=x=>[x.date,x.type,x.job,historyOp(x),x.model,x.part,x.qty,x.place,x.type==='转移'?x.dest:x.type==='发货'?x.shipTo||'':'',team.encode(x),x.items.map(t=>t.id).join(';'),x.note||'']
+ const logRow=x=>[x.date,x.type,x.job,historyOp(x),x.model,x.part,x.qty,x.place,['转移','返厂'].includes(x.type)?x.dest:x.type==='发货'?x.shipTo||'':'',team.encode(x),x.items.map(t=>t.id).join(';'),x.note||'']
+ const logKey=x=>x.type==='返厂'?[...logRow(x),x.reason,x.returnOf]:logRow(x)
  const json=JSON.stringify, same=(a,b)=>json(a)===json(b)
  const stamp=x=>{
   let h=2166136261,k=5381
-  for(let c of json(x.items?[logRow(x),x.items.map(ruleRow)]:ruleRow(x))){h=Math.imul(h^c.codePointAt(0),16777619);k=Math.imul(k,33)^c.codePointAt(0)}
+  for(let c of json(x.items?[logKey(x),x.items.map(ruleRow)]:ruleRow(x))){h=Math.imul(h^c.codePointAt(0),16777619);k=Math.imul(k,33)^c.codePointAt(0)}
   return 'v'+(h>>>0).toString(16)+'-'+(k>>>0).toString(16)
  }
  const sum=(a,f)=>+a.reduce((n,x)=>n+f(x),0).toFixed(4)
@@ -67,8 +68,8 @@ const XL=(()=>{
    logs=db.logs.filter(x=>(!from||x.date>=from)&&(!to||x.date<=to)&&recordText(x).includes($('wo').value.trim().toLowerCase())&&(!$('worker').value||team.shares(x).some(a=>a.id===$('worker').value))&&recordMatches(x,op,$('xPlace').value,$('xType').value))
   }
   if(kind!==2){
-   let sh=table(b,'生产记录',lh,[17,13,18,15,14,17,12,14,14,32,26,28,48,15,16,40,24,40],logs.map(x=>[...logRow(x),x.sourceScope||x.items.map(v=>v.scope).join(' / '),+rates(x).toFixed(4),+hours(x).toFixed(4),x.id,stamp(x),x.sourceId||'']),
-   '接收 H 列填工厂。发货 H 列填工厂，I 列选通用或哈物流，J、K 列留空，发货不计工时。操作员须在名单内，单人可填姓名，多人填 姓名:10;姓名:8。新增请用空行。工作范围编号见标准表，多项用分号分隔。M–O 列为导出快照，导入时自动重算。',[16,17,18])
+   let sh=table(b,'生产记录',lh,[17,13,18,15,14,17,12,14,14,32,26,28,48,15,16,40,24,40,22,40],logs.map(x=>[...logRow(x),x.sourceScope||x.items.map(v=>v.scope).join(' / '),+rates(x).toFixed(4),+hours(x).toFixed(4),x.id,stamp(x),x.sourceId||'',x.reason||'',x.returnOf||'']),
+   '返厂请在网站原发货记录上登记。接收 H 列填工厂。发货 H 列填工厂，I 列选通用或哈物流，J、K 列留空，发货不计工时。操作员须在名单内，单人可填姓名，多人填 姓名:10;姓名:8。新增请用空行。工作范围编号见标准表，多项用分号分隔。M–O 列为导出快照，导入时自动重算。',[16,17,18,20])
    for(let [c,a] of [['B',types.slice(0,2)],['D',opNames],['H',places],['I',places]])list(sh,c,a)
    for(let c of ['A','C','K'])sh.getColumn(c).numFmt='@'
    if(kind<2){
@@ -131,15 +132,15 @@ const XL=(()=>{
   need(total<=50000000,'工作簿解压后超过 50 MB，请拆分')
  }
  const ruleKey=x=>json([x.op,x.model,x.part,x.scope,x.qty])
- const description=x=>x.items?[x.date,x.type,x.job,x.op,x.model,x.part,x.qty,x.place,x.dest,team.encode(x),x.items.map(y=>y.id).join(';'),x.note].filter(Boolean).join(' · '):[x.op,x.model,x.part,x.qty,x.scope,x.rate+' h',x.note].filter(Boolean).join(' · ')
+ const description=x=>x.items?[x.date,x.type,x.job,x.op,x.model,x.part,x.qty,x.place,x.dest,x.reason,team.encode(x),x.items.map(y=>y.id).join(';'),x.note].filter(Boolean).join(' · '):[x.op,x.model,x.part,x.qty,x.scope,x.rate+' h',x.note].filter(Boolean).join(' · ')
  async function preview(files,isRule){
   need(files.length<=(isRule?2:1),'请选择一份记录表或最多两份标准表')
   need(!drafts.flat().some(used),'请先保存或清空各录入页的草稿，再导入 Excel。')
-  let base=db,source=isRule?base.rules:base.logs,fields=isRule?ruleRow:logRow,byId=new Map(source.map(x=>[x.id,x])),next=new Map(byId)
-  let existing=new Map(source.map(x=>[isRule?ruleKey(x):json(logRow(x)),x])),seen=new Set(),errors=[],changes=[],unchanged=0,ignored=0
+  let base=db,source=isRule?base.rules:base.logs,fields=isRule?ruleRow:logKey,byId=new Map(source.map(x=>[x.id,x])),next=new Map(byId)
+  let existing=new Map(source.map(x=>[isRule?ruleKey(x):json(logKey(x)),x])),seen=new Set(),errors=[],changes=[],unchanged=0,ignored=0
   let standardById=new Map(base.rules.map(x=>[x.id,x]))
   function add(x,id,rev,loc,legacy,preferred){
-   let key=isRule?ruleKey(x):json(logRow(x))
+   let key=isRule?ruleKey(x):json(logKey(x))
    let old=id?byId.get(id):existing.get(key)
    if(legacy&&!old&&preferred&&byId.has(preferred)){
     const before=byId.get(preferred)
@@ -169,7 +170,7 @@ const XL=(()=>{
    let [date,type,job,op,model,part,q,place,dest,name,ids,note,,,,id,rev]=a
    let old=id?byId.get(id):null
    need(!rev||id,'记录编号缺失，请重新导出或用空白行新增')
-   need(job&&model&&part&&(name||type==='发货'),'缺少工作号、型号、部件或操作员')
+   need(job&&model&&part&&(name||type==='发货'||type==='返厂'),'缺少工作号、型号、部件或操作员')
    if(type==='接收'||type==='发货'){
     if(type==='发货'&&!dest&&destinations.includes(place)&&old?.type!=='发货'){dest=place;place='工厂'}
     place=place||'工厂'
@@ -179,7 +180,11 @@ const XL=(()=>{
    if(type==='发货'){
     need(priorRoute||place==='工厂'&&destinations.includes(dest),'发货须从工厂发往通用或哈物流')
    }else if(type==='转移'){
-    need(priorRoute||destinations.includes(place)&&places.includes(dest)&&place!==dest,'工厂出库请用发货，外部转移须选择不同地点')
+    need(priorRoute&&old.qty===quantity(q)&&old.job===job&&old.model===model&&old.part===part&&old.date===dateOf(date),'已停用转移，历史调拨请使用原台账或 JSON 备份恢复')
+   }else if(type==='返厂'){
+    need(dest==='工厂'&&destinations.includes(place)&&a[19]&&a[18],'请从原发货单登记返厂，保留关联发货编号和原因')
+    need(!old||old.returnOf===a[19],'不可更换关联发货单')
+    need(!!name===!!ids,'返厂加工需同时填写操作员及范围编号')
    }else{
     need(!dest,'接收和记工请留空转入地')
     need(type!=='接收'||place==='工厂'||priorRoute,'接收地点固定为工厂')
@@ -187,6 +192,7 @@ const XL=(()=>{
    let codes=ids?ids.split(/[;；,，、\n]+/).map(v=>v.trim()).filter(Boolean):[]
    need(unique(codes).length===codes.length,'工作范围编号重复')
    let x={date:dateOf(date),type,job,op,model,part,qty:quantity(q),place,dest,name,note,items:[]}
+   if(type==='返厂'){x.reason=a[18];x.returnOf=a[19]}
    if(type==='发货'&&dest)x.shipTo=dest
    let historical=old&&historyOp(old)===op&&old.model===model&&old.part===part
    need(historical||opNames.includes(op)&&matches(x).length,'工序、型号和部件不匹配，请先导入对应工时标准')
@@ -213,7 +219,7 @@ const XL=(()=>{
       x.sourceScope=old?.sourceScope||a[12]||''
      }
     }
-   }else team.decode(x,name,old)
+   }else if(type!=='返厂'||name)team.decode(x,name,old)
    add(x,id,rev,loc,false)
   }
   for(let file of files){
