@@ -1,6 +1,6 @@
 'use strict'
 const XL=(()=>{
- const opNames=['拆解','打磨'], rh=['工序','型号','部件','标准数量','工作范围','单件工时','备注','标准编号','版本'], lh=['日期','类型','工作号','工序','型号','部件','数量','现存地','转入地','操作员','工作范围编号','备注','工作范围（参考）','单件工时','总工时','记录编号','版本']
+ const opNames=['拆解','打磨'], rh=['工序','型号','部件','标准数量','工作范围','单件工时','备注','标准编号','版本'], lh=['日期','类型','工作号','工序','型号','部件','数量','现存地','转入地','操作员','工作范围编号','备注','工作范围（参考）','单件工时','总工时','记录编号','版本','关联入库编号']
  const ruleRow=x=>[x.op,x.model,x.part,x.qty,x.scope,x.rate,x.note||'']
  const logRow=x=>[x.date,x.type,x.job,historyOp(x),x.model,x.part,x.qty,x.place,x.type==='转移'?x.dest:x.type==='发货'?x.shipTo||'':'',team.encode(x),x.items.map(t=>t.id).join(';'),x.note||'']
  const json=JSON.stringify, same=(a,b)=>json(a)===json(b)
@@ -66,8 +66,8 @@ const XL=(()=>{
    logs=db.logs.filter(x=>(!from||x.date>=from)&&(!to||x.date<=to)&&x.job.includes($('wo').value.trim())&&x.name.includes($('worker').value.trim())&&(!op||historyOp(x).includes(op)))
   }
   if(kind!==2){
-   let sh=table(b,'生产记录',lh,[17,13,18,15,14,17,12,14,14,32,26,28,48,15,16,40,24],logs.map(x=>[...logRow(x),x.items.map(v=>v.scope).join(' / '),+rates(x).toFixed(4),+hours(x).toFixed(4),x.id,stamp(x)]),
-   '接收 H 列填工厂。发货 H 列填工厂，I 列选通用或哈物流，J 列填发货人。操作员须在名单内，单人可填姓名，多人填 姓名:10;姓名:8。新增请用空行。工作范围编号见标准表，多项用分号分隔。「记工」必填编号，其他类型可留空。M–O 列为导出快照，导入时自动重算。',[16,17])
+   let sh=table(b,'生产记录',lh,[17,13,18,15,14,17,12,14,14,32,26,28,48,15,16,40,24,40],logs.map(x=>[...logRow(x),x.sourceScope||x.items.map(v=>v.scope).join(' / '),+rates(x).toFixed(4),+hours(x).toFixed(4),x.id,stamp(x),x.sourceId||'']),
+   '接收 H 列填工厂。发货 H 列填工厂，I 列选通用或哈物流，J、K 列留空，发货不计工时。操作员须在名单内，单人可填姓名，多人填 姓名:10;姓名:8。新增请用空行。工作范围编号见标准表，多项用分号分隔。「记工」必填编号，其他类型可留空。M–O 列为导出快照，导入时自动重算。',[16,17,18])
    for(let [c,a] of [['B',types.filter(t=>t!=='转移')],['D',opNames],['H',places],['I',places]])list(sh,c,a)
    for(let c of ['A','C','K'])sh.getColumn(c).numFmt='@'
    if(kind<2){
@@ -168,7 +168,7 @@ const XL=(()=>{
    let [date,type,job,op,model,part,q,place,dest,name,ids,note,,,,id,rev]=a
    let old=id?byId.get(id):null
    need(!rev||id,'记录编号缺失，请重新导出或用空白行新增')
-   need(job&&model&&part&&name,'缺少工作号、型号、部件或操作员')
+   need(job&&model&&part&&(name||type==='发货'),'缺少工作号、型号、部件或操作员')
    if(type==='接收'||type==='发货'){
     if(type==='发货'&&!dest&&destinations.includes(place)&&old?.type!=='发货'){dest=place;place='工厂'}
     place=place||'工厂'
@@ -199,7 +199,20 @@ const XL=(()=>{
    })
    need(!x.items.some((u,i)=>x.items.slice(0,i).some(v=>v.op===u.op&&v.scope===u.scope&&v.qty!==u.qty)),'同一工作范围不同数量标准须分行记录')
    if(old&&!old.op&&historical)delete x.op
-   team.decode(x,name,old)
+   if(type==='发货'){
+    if(old&&old.type==='发货'&&(old.name||old.items.length)){
+     need(name===old.name||name===team.encode(old),'旧发货记录的人员信息不可变更')
+     need(ids===logRow(old)[10]&&x.qty===old.qty&&historical,'旧发货记录的工时信息不可变更')
+     x.name=old.name;if(old.alloc)x.alloc=old.alloc
+    }else{
+     need(!name&&!codes.length,'发货不填操作员和工作范围编号')
+     if(old?.sourceId||a[17]){
+      need(!old||!a[17]||a[17]===old.sourceId,'关联入库编号不可更改')
+      x.sourceId=old?.sourceId||a[17]
+      x.sourceScope=old?.sourceScope||a[12]||''
+     }
+    }
+   }else team.decode(x,name,old)
    add(x,id,rev,loc,false)
   }
   for(let file of files){
@@ -222,7 +235,7 @@ const XL=(()=>{
      }else need(same(read(3,rh.length),rh),sh.name+' 表头或隐藏列被修改，请重新下载模板')
     }else{
      if(sh.name!=='生产记录')continue
-     need(same(read(3,lh.length),lh),'生产记录表头或隐藏列被修改，请重新下载模板')
+     need(same(read(3,17),lh.slice(0,17)),'生产记录表头或隐藏列被修改，请重新下载模板')
     }
     found=true
     need(sh.rowCount<=50003,'每张表最多 5 万行，请分批处理')
