@@ -15,12 +15,12 @@ const XL=(()=>{
   pop('Excel 管理','<div class="xl"><p class="muted">'+(cloud?'共享台账 · 确认后同步给团队':'本机试用 · 可先导入两份原始工时表')+'</p>'+
   '<div class="line"><span><b>导出 Excel</b><small>完整台账含三地库存、员工工时和两张标准表。</small></span><select id="kind"><option>完整台账</option><option>生产记录</option><option>工时标准</option><option>空白录入模板</option></select></div>'+
   '<div id="limits"><div class="line"><span>记录日期</span><input aria-label="起始日期" type="date" id="since">至<input aria-label="结束日期" type="date" id="until"></div>'+
-  '<div class="line"><input id="wo" placeholder="工作号"><select id="worker" aria-label="导出操作员">'+workerOptions(page===2?workerId:'')+'</select><select id="operation">'+opts(opNames,'','全部工序')+'</select></div><p class="muted">生产记录保留整行分配，员工工时按所选人员统计。库存为全部结存。</p></div>'+
+  '<div class="line"><input id="wo" placeholder="搜索工作号、型号、备注"><select id="worker" aria-label="导出操作员">'+workerOptions(page===2?workerId:'')+'</select><select id="operation">'+opts(opNames,'','全部工序')+'</select></div><div class="line"><select id="xType" aria-label="导出类型">'+opts(recordTypes(),page===2?filter:'','全部类型')+'</select><select id="xPlace" aria-label="导出地点">'+opts(places,page===2?recordPlace:'','全部地点')+'</select></div><p class="muted">生产记录保留整行分配，员工工时按所选人员和工序统计。库存为全部结存。</p></div>'+
   '<button class="primary" id="exportX">下载 .xlsx</button>'+
   '<div class="line"><span><b>导入生产记录</b><small>使用本站导出的生产记录或空白模板。库存和员工工时自动重算。</small></span><button id="inLogs">选择记录表</button></div>'+
   '<div class="line"><span><b>导入工时标准</b><small>支持原拆解表、打磨表或本站标准表，可同时选两份文件。保留历史工时。</small></span><button id="inRules">选择工时表</button></div>'+
   '<p class="muted">仅支持 .xlsx。完整工作簿的记录与标准分别导入。先预览再确认，未列出的数据不会删除。确认时自动下载导入前的 JSON 备份。</p><div id="feedback" role="alert"></div></div>')
-  if(page===2){$('since').value=sinceDay;$('until').value=untilDay}
+  if(page===2){$('wo').value=query;$('operation').value=recordOp;$('since').value=sinceDay;$('until').value=untilDay}
   $('kind').onchange=()=>$('limits').hidden=$('kind').selectedIndex>=2
   $('exportX').onclick=()=>run(exportBook)
   $('inLogs').onclick=()=>pickX(false)
@@ -64,7 +64,7 @@ const XL=(()=>{
   let logs=[]
   if(kind<2){
    need(!from||!to||from<=to,'起始日期不能晚于结束日期')
-   logs=db.logs.filter(x=>(!from||x.date>=from)&&(!to||x.date<=to)&&x.job.includes($('wo').value.trim())&&(!$('worker').value||team.shares(x).some(a=>a.id===$('worker').value))&&(!op||historyOp(x).includes(op)))
+   logs=db.logs.filter(x=>(!from||x.date>=from)&&(!to||x.date<=to)&&recordText(x).includes($('wo').value.trim().toLowerCase())&&(!$('worker').value||team.shares(x).some(a=>a.id===$('worker').value))&&recordMatches(x,op,$('xPlace').value,$('xType').value))
   }
   if(kind!==2){
    let sh=table(b,'生产记录',lh,[17,13,18,15,14,17,12,14,14,32,26,28,48,15,16,40,24,40],logs.map(x=>[...logRow(x),x.sourceScope||x.items.map(v=>v.scope).join(' / '),+rates(x).toFixed(4),+hours(x).toFixed(4),x.id,stamp(x),x.sourceId||'']),
@@ -75,7 +75,7 @@ const XL=(()=>{
     let people=new Map(),labels=workerNames()
     for(let x of logs)for(let person of team.shares(x)){
      if($('worker').value&&person.id!==$('worker').value)continue
-     let a=people.get(person.id)||[];a.push({...x,alloc:[person],qty:person.qty});people.set(person.id,a)
+     let a=people.get(person.id)||[];a.push({...scopeFor(x,op),alloc:[person],qty:person.qty});people.set(person.id,a)
     }
     table(b,'员工工时',['操作员','记录数','加工分配量','拆解工时','打磨工时','总工时'],[23,16,17,19,19,19],[...people].map(([id,a])=>[labels.get(id),a.length,sum(a,x=>x.items.length?x.qty:0),...opNames.map(o=>sum(a,x=>sum(x.items.filter(v=>v.op===o),v=>v.rate*x.qty))),sum(a,hours)]),'按本次导出的生产记录汇总，单位为小时。合计 '+fmt(sum([...people.values()].flat(),hours))+' 小时。',[],'087C73')
    }
