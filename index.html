@@ -89,13 +89,18 @@ summary{list-style:none;cursor:pointer;padding:8px;white-space:nowrap}
 .entry select[aria-label=model],.entry select[aria-label=part]{min-width:78px}
 #results td,#results th{padding:10px 12px}
 @media(max-width:700px){.pad,.range,.summary{padding:12px}.range{gap:8px}.range input{max-width:134px}#toolsMenu{font-size:12px}.tabs button{padding:6px 11px}#results td,#results th{padding:8px}#results .shipAction{position:static}}
+.personal{display:flex;flex-wrap:wrap;align-items:center;gap:12px 32px;padding:16px 20px;background:#eef5ff;color:#344f70}
+.personal div:first-child b{display:block;color:#1459bc;font-size:22px}
+.personal small:last-child{margin-left:auto}
+#workerSelect{max-width:190px}
+#list .actions label{font-size:14px;color:#425772;gap:6px}
 </style>
 <header><div class="brand"><svg viewBox="0 0 32 32" fill="none" stroke="#68b6ff" stroke-width="2.6" stroke-linejoin="round"><path d="M2 9 16 2 30 9 16 16Z" fill="#4187ed"/><path d="m2 15 14 7 14-7M2 22l14 7 14-7" stroke="white"/></svg>JobTrack</div><nav id="nav"></nav><button hidden class="end" id="sync" onclick="refresh(true)"></button><button id="conn" onclick="toggle()">连接共享台账</button><details id="toolsMenu"><summary>数据工具 ▾</summary><div><button onclick="$('toolsMenu').open=false;XL.menu()">Excel 导入 / 导出</button><button onclick="$('toolsMenu').open=false;manage()">备份与恢复</button></div></details></header>
 <main><div id="heading" class="row"></div><div class="metrics" id="metrics"></div><div id="editor"></div><section class="card" id="list"></section><footer>本机试用 · 数据仅保存在当前浏览器 · 请定期在「数据工具」中下载备份</footer></main>
 <dialog id="modal"></dialog><div id="toast" hidden></div><input type="file" id="file" accept=".json" hidden>
 <script>
 'use strict'
-const $=id=>document.getElementById(id), places=['工厂','通用','哈物流'],types=['接收','发货','转移','记工'],pages=['收发与记工','库存查询','记录明细','工时标准','管理后台']
+const $=id=>document.getElementById(id), places=['工厂','通用','哈物流'],types=['接收','发货','转移','记工'],pages=['收发货','库存查询','记录明细','工时标准','管理后台']
 const esc=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;').replaceAll('>','&gt;')
 const unique=a=>[...new Set(a)], fmt=n=>Number(n.toFixed(4)).toLocaleString('zh-CN',{maximumFractionDigits:4})
 const today=()=>{let d=new Date();return new Date(+d-d.getTimezoneOffset()*60000).toISOString().slice(0,10)}
@@ -171,11 +176,6 @@ function dispatchDialog(lot){
   if(await save({...db,logs})){closePop();render();toast('已发往'+shipTo+' '+qty+' 件，本批剩余 '+(left-qty)+' 件')}
  }
 }
-function sendButton(lot,i){
- if(!lot)return ''
- if(!lot.left)return '<span class="tag">已全部发货</span>'
- return '<button class="link" data-lot="'+i+'">'+(lot.left===lot.row.qty?'发货':'继续发货')+' · 余 '+lot.left+'</button>'
-}
 function pickBatch(stockRow,lots){
  const list=[...lots.values()].filter(l=>l.left&&lotKey(l.row)===lotKey(stockRow))
  if(list.length===1)return dispatchDialog(list[0])
@@ -206,7 +206,7 @@ function stock(logs){
 }
 const paths=['M2 21V9l6 4V9l6 4V4h5l2 17H2ZM6 17h1m4 0h1m4 0h1','M3 21V8l9-5 9 5v13H3Zm4 0V11h10v10M7 15h10','M2 17V6h12v11H8m6-8h4l4 5v3h-2M6 20a2 2 0 1 0 0-4 2 2 0 0 0 0 4Zm12 0a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z','M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM12 7v5l4 2']
 const icon=i=>`<svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="${paths[i]}"/></svg>`
-function go(i){if(i!==page)sinceDay=untilDay='';page=i;query=filter='';limit=100;render()}
+function go(i){if(i!==page)workerId=sinceDay=untilDay='';page=i;query=filter='';limit=100;render()}
 function render(){
  if(page===4&&!team.canManage())page=0
  $('nav').innerHTML=pages.map((s,i)=>i===4&&!team.canManage()?'':`<button class="${page===i?'active':''}" onclick="go(${i})">${s}</button>`).join('')
@@ -218,8 +218,8 @@ function render(){
 function jobCount(rows){return new Set(rows.map(r=>r.job.trim()).filter(Boolean)).size}
 function factoryCount(rows){return jobCount(rows.filter(r=>r.place==='工厂'&&r.qty>0))}
 function metrics(){
- if($('dayHours'))$('dayHours').textContent=fmt(db.logs.filter(x=>x.date===today()).reduce((n,x)=>n+hours(x),0))
- const visible=page===1||page===4
+ 
+ const visible=page===1
  $('metrics').hidden=!visible
  if(!visible)return
  const s=stock(db.logs)
@@ -240,7 +240,7 @@ const matches=r=>db.rules.filter(x=>x.op===r.op&&x.model===r.model&&x.part===r.p
 const historyOp=r=>r.op||unique(r.items.map(x=>x.op)).join('、')||'—'
 const used=r=>r.job.trim()||r.op||r.model||r.qty||r.note.trim()||r.items.length
 function edit(){
- $('editor').insertAdjacentHTML('beforeend',`<section class="card"><div class="row pad"><div class="tabs">${types.map((s,i)=>i===2&&mode!==2&&!drafts[2].some(used)?'':`<button class="${mode===i?'active':''}" onclick="mode=${i};render()">${s}</button>`).join('')}</div><small>${['接收地固定为工厂 · 仅入库可不选工作范围','选择入库批次发货 · 无需选人，不重复计工时','从外部库存转入其他地点','只累计工时，库存保持不变'][mode]}</small></div>
+ $('editor').insertAdjacentHTML('beforeend',`<section class="card"><div class="row pad"><div class="tabs">${types.slice(0,3).map((s,i)=>i===2&&mode!==2&&!drafts[2].some(used)?'':`<button class="${mode===i?'active':''}" onclick="mode=${i};render()">${s}</button>`).join('')}</div><small>${['接收地固定为工厂 · 仅入库可不选工作范围','选择入库批次发货 · 无需选人，不重复计工时','从外部库存转入其他地点'][mode]}</small></div>
  <div class="scroll" id="sheet"><table class="entry"><thead><tr>${['#','日期','工作号','工序','型号','部件','工作范围','数量',...(mode===0?[]:['现存地']),...(mode===2?['转入地']:[]),'操作员 / 分配数量','每件 (h)','总工时 (h)','备注',''].map(t=>'<th>'+t+'</th>').join('')}</tr></thead><tbody id="body"></tbody></table></div>
  <div class="row pad"><div class="actions"><button class="link" onclick="more()">＋ 添加一行</button><button class="link" onclick="copyLast()">复制上一行</button></div><div class="actions"><span id="sum"></span><button class="primary" id="saveBatch" onclick="commit()">保存${types[mode]}记录</button></div></div></section>`)
  if(mode===1)return dispatchBoard()
@@ -309,7 +309,7 @@ function choose(i){
  }
 }
 async function commit(){
- if(mode===1)return
+ if(mode!==0&&mode!==2)return
  let error=team.validate();if(error)return toast(error)
  let logs=db.logs.slice(),n=0
  for(let [i,r] of rows().entries()){
@@ -321,7 +321,7 @@ async function commit(){
  if(mode===0)r.place='工厂'
 
  if(mode===2&&(!destinations.includes(r.place)||!places.includes(r.dest)||r.place===r.dest))return fail('请检查转移路线')
- if(mode===3&&!r.items.length)return fail('请选择工作范围')
+
  logs.push({...team.freeze(r),qty:+r.qty,job:r.job.trim(),name:r.name.trim(),type:types[mode],id:crypto.randomUUID()});n++
  }
  if(!n)return toast('请先录入数据')
@@ -329,6 +329,29 @@ async function commit(){
  try{stock(logs)}catch(e){return alert(e.message)}
  if(await save({...db,logs})){drafts[mode]=[blank()];render();toast('已保存 '+n+' 条'+types[mode]+'记录')}
 }
+let workerId=''
+function workerNames(){
+ const people=new Map()
+ for(const p of team.roster())people.set(p.id,p.name+(p.active?'':'（停用）'))
+ for(const r of db.logs)for(const x of team.shares(r))if(!people.has(x.id))people.set(x.id,x.name+'（历史）')
+ return people
+}
+function workerOptions(id){
+ const people=workerNames()
+ if(id&&!people.has(id))people.set(id,'历史人员')
+ return '<option value="">全部操作员</option>'+[...people].sort((a,b)=>a[1].localeCompare(b[1],'zh-CN')).map(([key,name])=>'<option value="'+esc(key)+'" '+(key===id?'selected':'')+'>'+esc(name)+'</option>').join('')
+}
+function personalSummary(data,id){
+ const totals={'拆解':0,'打磨':0}
+ let n=0
+ for(const r of data){
+  const q=team.shares(r).filter(x=>x.id===id).reduce((s,x)=>s+Number(x.qty),0)
+  if(r.items.length)n+=q
+  for(const x of r.items)totals[x.op]+=Math.round(x.rate*10000)*q
+ }
+ return '<div class="personal"><div><small>'+esc(workerNames().get(id)||'历史人员')+' · 总工时</small><b>'+fmt((totals.拆解+totals.打磨)/10000)+' 小时</b></div><div>拆解 <b>'+fmt(totals.拆解/10000)+' h</b></div><div>打磨 <b>'+fmt(totals.打磨/10000)+' h</b></div><div>加工分配 <b>'+fmt(n)+' 件次</b></div><small>'+data.length+' 条记录 · '+jobCount(data)+' 个工作号</small></div>'
+}
+
 let sinceDay='',untilDay=''
 function dateTools(){
  return '<div class="range"><label>从 <input id="fromDay" type="date" aria-label="起始日期" value="'+sinceDay+'"></label><label>至 <input id="toDay" type="date" aria-label="结束日期" value="'+untilDay+'"></label><div class="actions">'+['今天','近7天','本月','全部日期'].map((s,i)=>'<button data-range="'+i+'">'+s+'</button>').join('')+'</div></div>'
@@ -348,47 +371,63 @@ function dateFilter(){
  })
 }
 function listing(){
- if(page===0&&mode===1){$('list').innerHTML='';return}
- const hint=['','搜索工作号、型号、部件','搜索工作号、操作员、备注','搜索型号、部件、工作范围'][page]
- const fields=page?'<div class="actions"><input type="search" aria-label="搜索" style="width:230px" placeholder="'+hint+'" value="'+esc(query)+'" oninput="query=this.value;limit=100;results()"><select aria-label="分类筛选" onchange="filter=this.value;limit=100;results()">'+opts([[],places,types,['拆解','打磨']][page],filter,['','全部地点','全部类型','全部工序'][page])+'</select><button onclick="results(true)">导出 CSV</button></div>' :'<div class="actions"><small>今日工时 <b id="dayHours">'+fmt(db.logs.filter(x=>x.date===today()).reduce((n,x)=>n+hours(x),0))+'</b> h</small><button class="link" onclick="go(2)">查看全部 →</button></div>'
- $('list').innerHTML='<div class="row pad"><h2>'+['最近记录','库存明细','记录查询','工时标准'][page]+'</h2>'+fields+'</div>'+(page===2?dateTools():'')+'<div id="results"></div>'
+ if(page===0){$('list').innerHTML='';return}
+ const hint=['','搜索工作号、型号、部件','搜索工作号、型号、备注','搜索型号、部件、工作范围'][page]
+ const fields='<div class="actions">'+(page===2?'<label>操作员 <select id="workerSelect" aria-label="操作员" onchange="workerId=this.value;limit=100;results()">'+workerOptions(workerId)+'</select></label>':'')+'<input type="search" aria-label="搜索" style="width:230px" placeholder="'+hint+'" value="'+esc(query)+'" oninput="query=this.value;limit=100;results()"><select aria-label="分类筛选" onchange="filter=this.value;limit=100;results()">'+opts([[],places,types.filter(t=>t!=='记工'||db.logs.some(r=>r.type===t)),['拆解','打磨']][page],filter,['','全部地点','全部类型','全部工序'][page])+'</select><button onclick="results(true)">导出 CSV</button></div>'
+ $('list').innerHTML='<div class="row pad"><h2>'+['','库存明细','记录与工时','工时标准'][page]+'</h2>'+fields+'</div>'+(page===2?dateTools():'')+'<div id="results"></div>'
  if(page===2)dateFilter()
  results()
 }
 function results(csv=false){
- const logs=page===0||page===2
+ const logs=page===2,person=logs&&workerId
  if(page===2&&sinceDay&&untilDay&&sinceDay>untilDay){
   $('results').innerHTML='<div class="pad bad" role="alert">起始日期不能晚于结束日期</div>';return
  }
- const lots=logs||page===1?factoryLots(db.logs):null
+ const lots=page===1||logs?factoryLots(db.logs):null
  let data=page===1?stock(db.logs):page===3?db.rules:db.logs.slice().reverse()
  const heads=page===1?['工作号','型号','部件','现存地','实物数量']:page===3?['型号','部件','工序','工作范围','标准数量','单件工时','备注']:['日期','类型','工作号','工序','型号','部件','数量','地点 / 流向','操作员','工作范围','每件 (h)','总工时 (h)','备注']
  function values(r){return page===1?[r.job,r.model,r.part,r.place,r.qty]:page===3?[r.model,r.part,r.op,r.scope,r.qty,r.rate,r.note]:[r.date,r.type,r.job,historyOp(r),r.model,r.part,r.qty,r.place+(r.type==='转移'?' → '+r.dest:r.type==='发货'?(r.shipTo?' → '+r.shipTo:'（旧出库）'):''),team.text(r),r.sourceScope||r.items.map(x=>(!r.op&&historyOp(r).includes('、')?x.op+' · ':'')+x.scope).join(' / '),+rates(r).toFixed(4),+hours(r).toFixed(4),r.note]}
+ const reportHeads=heads.slice()
+ if(person){reportHeads[6]='个人分配量';reportHeads[11]='个人工时 (h)'}
+ function report(r){
+  const v=values(r)
+  if(person){
+   const a=team.shares(r).filter(x=>x.id===person)
+   v[6]=a.reduce((n,x)=>n+Number(x.qty),0)
+   v[8]=a.map(x=>x.name).join('、')
+   v[11]=+hours({...r,alloc:a}).toFixed(4)
+  }
+  return v
+ }
  const keyword=query.toLowerCase().trim()
- data=data.filter(r=>(page!==2||(!sinceDay||r.date>=sinceDay)&&(!untilDay||r.date<=untilDay))&&(!filter||filter===[null,r.place,r.type,r.op][page])&&(!keyword||values(r).join(' ').toLowerCase().includes(keyword)))
- if(csv)return download(pages[page]+today()+'.csv','\ufeff'+[heads,...data.map(values)].map(row=>row.map(s=>'"'+String(s).replace(/^(\s*[=+@-])/,"'$1").replaceAll('"','""')+'"').join(',')).join('\r\n'))
- if(!data.length){$('results').innerHTML='<div class="empty">'+(!page?'暂无记录，保存后将在这里显示':'暂无符合条件的数据')+'</div>';return}
- const shown=data.slice(0,page?limit:5),warning=logs?team.warnings():()=>''
+ data=data.filter(r=>(!person||team.shares(r).some(x=>x.id===person))&&(page!==2||(!sinceDay||r.date>=sinceDay)&&(!untilDay||r.date<=untilDay))&&(!filter||filter===[null,r.place,r.type,r.op][page])&&(!keyword||values(r).join(' ').toLowerCase().includes(keyword)))
+ if(csv)return download(pages[page]+today()+'.csv','\ufeff'+[reportHeads,...data.map(report)].map(row=>row.map(s=>'"'+String(s).replace(/^(\s*[=+@-])/,"'$1").replaceAll('"','""')+'"').join(',')).join('\r\n'))
+ if(!data.length){$('results').innerHTML=(person?personalSummary([],person):'')+'<div class="empty">暂无符合条件的数据</div>';return}
+ const shown=data.slice(0,limit),warning=logs?team.warnings():()=>''
  const columns=logs?[0,1,2,3,4,5,6,7,...(page===2?[8]:[]),11]:heads.map((_,i)=>i)
  function cells(r){
-  let v=values(r)
+  let v=report(r)
   return columns.map(k=>{
    const content=logs&&k===1?'<span class="tag '+(r.type==='接收'?'green':'')+'">'+esc(v[k])+'</span>':esc(v[k])||'—'
-   return '<td class="'+(page===3&&[3,6].includes(k)||logs&&k===8?'wrap':'')+'">'+content+(logs&&k===6&&warning(r)?'<br><small class="bad">'+esc(warning(r))+'</small>':'')+'</td>'
+   return '<td class="'+(page===3&&[3,6].includes(k)||logs&&k===8?'wrap':'')+'">'+content+(logs&&!person&&k===6&&warning(r)?'<br><small class="bad">'+esc(warning(r))+'</small>':'')+'</td>'
   }).join('')
  }
  function actions(r,i){
   if(page===3)return ''
   let buttons=''
-  if(page===1)buttons=(r.place==='工厂'?[1,3]:[2,3]).map(m=>'<button class="link" data-row="'+i+'" data-m="'+m+'">'+types[m]+'</button>').join(' ')
-  else buttons=sendButton(lots.get(r.id),i)+' <button class="link" data-details="'+i+'">详情</button>'
+  if(page===1)buttons=(r.place==='工厂'?[1]:[2]).map(m=>'<button class="link" data-row="'+i+'" data-m="'+m+'">'+types[m]+'</button>').join(' ')
+  else {
+   const lot=lots.get(r.id)
+   const status=lot?(lot.left===0?'已发完':lot.left<r.qty?'余 '+lot.left+' 件':'在库'):''
+   buttons=(status?'<small>'+status+'</small>　':'')+'<button class="link" data-details="'+i+'">详情</button>'
+  }
   return '<td class="shipAction">'+buttons+'</td>'
  }
  let summary=page===1?'库存 '+jobCount(data)+' 件（按工作号去重）　·　实物数量 '+fmt(data.reduce((n,r)=>n+r.qty,0)):page===2?data.length+' 条记录　·　'+jobCount(data)+' 个工作号　·　合计 '+fmt(data.reduce((n,r)=>n+hours(r),0))+' 小时':data.length+' 条标准'
- $('results').innerHTML=(page?'<div class="summary">'+summary+'</div>':'')+'<div class="scroll"><table><thead><tr>'+columns.map(k=>'<th>'+heads[k]+'</th>').join('')+(page!==3?'<th class="shipAction">操作</th>':'')+'</tr></thead><tbody>'+shown.map((r,i)=>'<tr class="'+(warning(r)?'over':'')+'">'+cells(r)+actions(r,i)+'</tr>').join('')+'</tbody></table></div>'+(page&&data.length>limit?'<button class="link pad" onclick="limit+=100;results()">加载更多</button>':'')
+ $('results').innerHTML=(person?personalSummary(data,person):'<div class="summary">'+summary+'</div>')+'<div class="scroll"><table><thead><tr>'+columns.map(k=>'<th>'+reportHeads[k]+'</th>').join('')+(page!==3?'<th class="shipAction">操作</th>':'')+'</tr></thead><tbody>'+shown.map((r,i)=>'<tr class="'+(!person&&warning(r)?'over':'')+'">'+cells(r)+actions(r,i)+'</tr>').join('')+'</tbody></table></div>'+(page&&data.length>limit?'<button class="link pad" onclick="limit+=100;results()">加载更多</button>':'')
  $('results').querySelectorAll('[data-details]').forEach(b=>b.onclick=()=>{
   let r=shown[b.dataset.details],v=values(r)
-  pop('记录详情 · '+r.job,'<div class="facts">'+heads.map((h,k)=>'<div><small>'+h+'</small><span>'+esc(v[k]??'')+'</span></div>').join('')+'</div><div class="row">'+(r.type==='发货'?'':'<button id="assignOne">调整分配</button>')+'<button class="bad" id="undoOne">撤销记录</button></div>')
+  pop('整条记录 · '+r.job,'<div class="facts">'+heads.map((h,k)=>'<div><small>'+h+'</small><span>'+esc(v[k]??'')+'</span></div>').join('')+'</div><div class="row">'+(r.type==='发货'?'':'<button id="assignOne">调整分配</button>')+'<button class="bad" id="undoOne">撤销记录</button></div>')
   if($('assignOne'))$('assignOne').onclick=()=>team.editAllocation(r)
   $('undoOne').onclick=async()=>{
    if(!confirm('撤销 '+r.date+' 工作号 '+r.job+' 的'+r.type+'记录并重算库存和工时？'))return
@@ -397,8 +436,6 @@ function results(csv=false){
    if(await save({...db,logs})){closePop();render()}
   }
  })
- $('results').querySelectorAll('[data-lot]').forEach(b=>b.onclick=()=>dispatchDialog(lots.get(shown[b.dataset.lot].id)))
-
  $('results').querySelectorAll('[data-row]').forEach(b=>b.onclick=()=>{
  if(+b.dataset.m===1)return pickBatch(shown[b.dataset.row],lots)
  mode=+b.dataset.m;let t=shown[b.dataset.row],r={...blank(),...t,dest:places.find(x=>x!==t.place)}
@@ -408,7 +445,7 @@ function results(csv=false){
  function start(op){
   r.op=op;rows()[i]=r;go(0)
   $('body').children[i].scrollIntoView({block:'nearest'})
-  if(mode===3)choose(i)
+
  }
  if(ops.length===1)return start(ops[0])
  pop('选择工序 · '+r.job+' / '+r.model+' / '+r.part,'<div class="actions">'+ops.map((op,j)=>'<button class="primary" data-op="'+j+'">'+esc(op)+'</button>').join('')+'</div>')
@@ -423,7 +460,7 @@ function manage(){
  <div class="line"><span>完整备份<small>包含工时标准、库存流水和操作员信息，请妥善保管。</small></span><button class="primary" onclick="download('JobTrack-'+today()+'-backup.json',JSON.stringify(db))">下载备份</button></div>
  <div class="line"><span>从备份恢复<small>将替换当前台账全部数据。</small></span><button onclick="pick(true)">选择备份</button></div>
  <div class="line"><span>导入工时标准<small>选择标准 JSON 文件，保留已保存的历史工时。</small></span><button onclick="pick(false)">选择标准文件</button></div><br>
- <p>工厂库存按工作号和部件去重，同一工作号每种部件计 1 件，某种部件全部出厂后扣减 1 件。通用和哈物流按部件数量统计。同一批后续加工请使用「记工」。工时按勾选的单件工时之和乘实际数量计算。</p>`)
+ <p>库存按工作号去重。个人工时按本人分配数量乘勾选的单件工时计算。发货不重复计工时。</p>`)
 }
 function pick(restore){
  let f=$('file');f.value=''
@@ -737,19 +774,19 @@ const team = (()=>{
   $('list').innerHTML='<div class="row pad"><h2>员工工时</h2><div class="actions"><input id="teamDay" aria-label="查看日期" type="date" value="'+today()+'"><button id="teamAll">全部日期</button></div></div><div id="staffTotals" class="scroll"></div>'
   $('staffTotals').insertAdjacentHTML('beforebegin','<div id="shiftSummary" class="row pad"></div>')
   function totals(){
-   let rows=new Map()
+   let rows=new Map(),peopleById=workerNames()
    for(let r of db.logs){
     if(!r.items.length||($('teamDay').value&&r.date!==$('teamDay').value))continue
     for(let x of shares(r)){
-     let v=rows.get(x.name)||[0,0,0]
+     let v=rows.get(x.id)||[0,0,0]
      v[0]+=x.qty
      for(let item of r.items)v[item.op==='拆解'?1:2]+=item.rate*x.qty
-     rows.set(x.name,v)
+     rows.set(x.id,v)
     }
    }
    let sums=[...rows.values()].reduce((a,b)=>a.map((x,i)=>x+b[i]),[0,0,0])
    $('shiftSummary').innerHTML=['参与人数 '+rows.size+' 人','加工分配 '+fmt(sums[0])+' 件次','打磨 '+fmt(sums[2])+' h','拆解 '+fmt(sums[1])+' h','人均标准工时 '+fmt((sums[1]+sums[2])/(rows.size||1))+' h'].map(s=>'<span class="tag">'+s+'</span>').join('')
-   $('staffTotals').innerHTML='<table><thead><tr><th>操作员</th><th>分配量</th><th>拆解 (h)</th><th>打磨 (h)</th><th>合计 (h)</th></tr></thead><tbody>'+[...rows].map(([name,[n,d,g]])=>'<tr><td>'+esc(name)+'</td><td>'+fmt(n)+'</td><td>'+fmt(d)+'</td><td>'+fmt(g)+'</td><td>'+fmt(d+g)+'</td></tr>').join('')+'</tbody></table>'+(rows.size?'':'<div class="empty">所选日期暂无加工记录</div>')
+   $('staffTotals').innerHTML='<table><thead><tr><th>操作员</th><th>分配量</th><th>拆解 (h)</th><th>打磨 (h)</th><th>合计 (h)</th></tr></thead><tbody>'+[...rows].map(([id,[n,d,g]])=>'<tr><td>'+esc(peopleById.get(id))+'</td><td>'+fmt(n)+'</td><td>'+fmt(d)+'</td><td>'+fmt(g)+'</td><td>'+fmt(d+g)+'</td></tr>').join('')+'</tbody></table>'+(rows.size?'':'<div class="empty">所选日期暂无加工记录</div>')
   }
   $('teamDay').onchange=totals;$('teamAll').onclick=()=>{$('teamDay').value='';totals()};totals()
   function orders(){
@@ -797,4 +834,4 @@ document.addEventListener('click',e=>{if(!e.target.closest('#toolsMenu'))$('tool
 window.onbeforeunload=e=>{if(drafts.flat().some(used)){e.preventDefault();e.returnValue=true}}
 render()
 if(location.protocol!=='file:')login()
-</script><script src="./exceljs.min.js"></script><script src="./excel.js?v=lookup4"></script></html>
+</script><script src="./exceljs.min.js"></script><script src="./excel.js?v=hours5"></script></html>

@@ -15,7 +15,7 @@ const XL=(()=>{
   pop('Excel 管理','<div class="xl"><p class="muted">'+(cloud?'共享台账 · 确认后同步给团队':'本机试用 · 可先导入两份原始工时表')+'</p>'+
   '<div class="line"><span><b>导出 Excel</b><small>完整台账含三地库存、员工工时和两张标准表。</small></span><select id="kind"><option>完整台账</option><option>生产记录</option><option>工时标准</option><option>空白录入模板</option></select></div>'+
   '<div id="limits"><div class="line"><span>记录日期</span><input aria-label="起始日期" type="date" id="since">至<input aria-label="结束日期" type="date" id="until"></div>'+
-  '<div class="line"><input id="wo" placeholder="工作号"><input id="worker" placeholder="操作员"><select id="operation">'+opts(opNames,'','全部工序')+'</select></div><p class="muted">筛选仅影响生产记录和员工工时。库存显示导出时的全部结存。</p></div>'+
+  '<div class="line"><input id="wo" placeholder="工作号"><select id="worker" aria-label="导出操作员">'+workerOptions(page===2?workerId:'')+'</select><select id="operation">'+opts(opNames,'','全部工序')+'</select></div><p class="muted">生产记录保留整行分配，员工工时按所选人员统计。库存为全部结存。</p></div>'+
   '<button class="primary" id="exportX">下载 .xlsx</button>'+
   '<div class="line"><span><b>导入生产记录</b><small>使用本站导出的生产记录或空白模板。库存和员工工时自动重算。</small></span><button id="inLogs">选择记录表</button></div>'+
   '<div class="line"><span><b>导入工时标准</b><small>支持原拆解表、打磨表或本站标准表，可同时选两份文件。保留历史工时。</small></span><button id="inRules">选择工时表</button></div>'+
@@ -64,20 +64,20 @@ const XL=(()=>{
   let logs=[]
   if(kind<2){
    need(!from||!to||from<=to,'起始日期不能晚于结束日期')
-   logs=db.logs.filter(x=>(!from||x.date>=from)&&(!to||x.date<=to)&&x.job.includes($('wo').value.trim())&&x.name.includes($('worker').value.trim())&&(!op||historyOp(x).includes(op)))
+   logs=db.logs.filter(x=>(!from||x.date>=from)&&(!to||x.date<=to)&&x.job.includes($('wo').value.trim())&&(!$('worker').value||team.shares(x).some(a=>a.id===$('worker').value))&&(!op||historyOp(x).includes(op)))
   }
   if(kind!==2){
    let sh=table(b,'生产记录',lh,[17,13,18,15,14,17,12,14,14,32,26,28,48,15,16,40,24,40],logs.map(x=>[...logRow(x),x.sourceScope||x.items.map(v=>v.scope).join(' / '),+rates(x).toFixed(4),+hours(x).toFixed(4),x.id,stamp(x),x.sourceId||'']),
-   '接收 H 列填工厂。发货 H 列填工厂，I 列选通用或哈物流，J、K 列留空，发货不计工时。操作员须在名单内，单人可填姓名，多人填 姓名:10;姓名:8。新增请用空行。工作范围编号见标准表，多项用分号分隔。「记工」必填编号，其他类型可留空。M–O 列为导出快照，导入时自动重算。',[16,17,18])
-   for(let [c,a] of [['B',types.filter(t=>t!=='转移')],['D',opNames],['H',places],['I',places]])list(sh,c,a)
+   '接收 H 列填工厂。发货 H 列填工厂，I 列选通用或哈物流，J、K 列留空，发货不计工时。操作员须在名单内，单人可填姓名，多人填 姓名:10;姓名:8。新增请用空行。工作范围编号见标准表，多项用分号分隔。M–O 列为导出快照，导入时自动重算。',[16,17,18])
+   for(let [c,a] of [['B',types.slice(0,2)],['D',opNames],['H',places],['I',places]])list(sh,c,a)
    for(let c of ['A','C','K'])sh.getColumn(c).numFmt='@'
    if(kind<2){
-    let people=new Map()
+    let people=new Map(),labels=workerNames()
     for(let x of logs)for(let person of team.shares(x)){
-     if(!person.name.includes($('worker').value.trim()))continue
-     let a=people.get(person.name)||[];a.push({...x,alloc:[person],qty:person.qty});people.set(person.name,a)
+     if($('worker').value&&person.id!==$('worker').value)continue
+     let a=people.get(person.id)||[];a.push({...x,alloc:[person],qty:person.qty});people.set(person.id,a)
     }
-    table(b,'员工工时',['操作员','记录数','加工分配量','拆解工时','打磨工时','总工时'],[23,16,17,19,19,19],[...people].map(([name,a])=>[name,a.length,sum(a,x=>x.items.length?x.qty:0),...opNames.map(o=>sum(a,x=>sum(x.items.filter(v=>v.op===o),v=>v.rate*x.qty))),sum(a,hours)]),'按本次导出的生产记录汇总，单位为小时。合计 '+fmt(sum([...people.values()].flat(),hours))+' 小时。',[],'087C73')
+    table(b,'员工工时',['操作员','记录数','加工分配量','拆解工时','打磨工时','总工时'],[23,16,17,19,19,19],[...people].map(([id,a])=>[labels.get(id),a.length,sum(a,x=>x.items.length?x.qty:0),...opNames.map(o=>sum(a,x=>sum(x.items.filter(v=>v.op===o),v=>v.rate*x.qty))),sum(a,hours)]),'按本次导出的生产记录汇总，单位为小时。合计 '+fmt(sum([...people.values()].flat(),hours))+' 小时。',[],'087C73')
    }
   }
   if(kind===0){
