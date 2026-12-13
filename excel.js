@@ -20,6 +20,7 @@ const XL=(()=>{
   '<div class="line"><span><b>导入生产记录</b><small>使用本站导出的生产记录或空白模板。库存和员工工时自动重算。</small></span><button id="inLogs">选择记录表</button></div>'+
   '<div class="line"><span><b>导入工时标准</b><small>支持原拆解表、打磨表或本站标准表，可同时选两份文件。保留历史工时。</small></span><button id="inRules">选择工时表</button></div>'+
   '<p class="muted">仅支持 .xlsx。完整工作簿的记录与标准分别导入。先预览再确认，未列出的数据不会删除。确认时自动下载导入前的 JSON 备份。</p><div id="feedback" role="alert"></div></div>')
+  if(page===2){$('since').value=sinceDay;$('until').value=untilDay}
   $('kind').onchange=()=>$('limits').hidden=$('kind').selectedIndex>=2
   $('exportX').onclick=()=>run(exportBook)
   $('inLogs').onclick=()=>pickX(false)
@@ -83,7 +84,7 @@ const XL=(()=>{
    let s=stock(db.logs)
    for(let place of places){
     let a=s.filter(x=>x.place===place)
-    table(b,place+'库存',['工作号','型号','部件','现存地','实存数量'],[22,16,22,18,16],a.map(x=>[x.job,x.model,x.part,x.place,x.qty]),(place==='工厂'?'按工作号＋部件去重，共 '+factoryCount(a)+' 件。':'')+'实存数量合计 '+sum(a,x=>x.qty)+'。此表仅供查看，库存调整请导入生产记录。',[],'087C73')
+    table(b,place+'库存',['工作号','型号','部件','现存地','实存数量'],[22,16,22,18,16],a.map(x=>[x.job,x.model,x.part,x.place,x.qty]),('按工作号去重，共 '+jobCount(a)+' 件。')+'实存数量合计 '+sum(a,x=>x.qty)+'。此表仅供查看，库存调整请导入生产记录。',[],'087C73')
    }
   }
   for(let o of opNames){
