@@ -246,7 +246,8 @@ function results(csv=false){
  if(csv)return download(pages[page]+today()+'.csv','\ufeff'+[heads,...data.map(values)].map(row=>row.map(s=>'"'+String(s).replace(/^(\s*[=+@-])/,"'$1").replaceAll('"','""')+'"').join(',')).join('\r\n'))
  if(!data.length){$('results').innerHTML='<div class="empty">'+icon(1)+'<p>'+(!page?'暂无记录，保存后将在这里显示':'暂无符合条件的数据')+'</p></div>';return}
  let shown=data.slice(0,page?limit:5)
- $('results').innerHTML='<div class="scroll"><table><thead><tr>'+heads.map(h=>'<th>'+h+'</th>').join('')+([1,2].includes(page)?'<th>操作</th>':'')+'</tr></thead><tbody>'+shown.map((r,i)=>'<tr>'+values(r).map((v,k)=>'<td class="'+([9,12].includes(k)||page===3&&[3,6].includes(k)?'wrap':'')+'">'+(k===1&&[0,2].includes(page)?'<span class="tag '+(v==='接收'?'green':'')+'">'+esc(v)+'</span>':esc(v)||'—')+'</td>').join('')+(page===2?'<td><button class="link" data-assign="'+i+'">调整分配</button> <button class="link" data-delete="'+i+'">撤销</button></td>':page===1?'<td>'+(r.place==='工厂'?[1,3]:[2,3]).map(m=>'<button class="link" data-row="'+i+'" data-m="'+m+'">'+types[m]+'</button>').join(' ')+'</td>':'')+'</tr>').join('')+'</tbody></table></div>'+(page?'<div class="row pad muted">共 '+data.length+' 条　'+(page===1?((!filter||filter==='工厂'?'工厂库存 '+fmt(factoryCount(data))+' 件（按工作号＋部件）　':'')+'部件数量合计 '+fmt(data.reduce((n,r)=>n+r.qty,0))):page===2?'合计 '+fmt(data.reduce((n,r)=>n+hours(r),0))+' 小时':'')+(data.length>limit?'<button onclick="limit+=100;results()">加载更多</button>':'')+'</div>':'')
+ const warning=page===0||page===2?team.warnings():()=>''
+ $('results').innerHTML='<div class="scroll"><table><thead><tr>'+heads.map(h=>'<th>'+h+'</th>').join('')+([1,2].includes(page)?'<th>操作</th>':'')+'</tr></thead><tbody>'+shown.map((r,i)=>(warning(r)?'<tr class="over">':'<tr>')+values(r).map((v,k)=>'<td class="'+([9,12].includes(k)||page===3&&[3,6].includes(k)?'wrap':'')+'">'+(k===1&&[0,2].includes(page)?'<span class="tag '+(v==='接收'?'green':'')+'">'+esc(v)+'</span>':esc(v)||'—')+(k===8&&warning(r)?'<br><small class="bad">'+esc(warning(r))+'</small>':'')+'</td>').join('')+(page===2?'<td><button class="link" data-assign="'+i+'">调整分配</button> <button class="link" data-delete="'+i+'">撤销</button></td>':page===1?'<td>'+(r.place==='工厂'?[1,3]:[2,3]).map(m=>'<button class="link" data-row="'+i+'" data-m="'+m+'">'+types[m]+'</button>').join(' ')+'</td>':'')+'</tr>').join('')+'</tbody></table></div>'+(page?'<div class="row pad muted">共 '+data.length+' 条　'+(page===1?((!filter||filter==='工厂'?'工厂库存 '+fmt(factoryCount(data))+' 件（按工作号＋部件）　':'')+'部件数量合计 '+fmt(data.reduce((n,r)=>n+r.qty,0))):page===2?'合计 '+fmt(data.reduce((n,r)=>n+hours(r),0))+' 小时':'')+(data.length>limit?'<button onclick="limit+=100;results()">加载更多</button>':'')+'</div>':'')
  $('results').querySelectorAll('[data-assign]').forEach(b=>b.onclick=()=>team.editAllocation(shown[b.dataset.assign]))
  $('results').querySelectorAll('[data-delete]').forEach(b=>b.onclick=async()=>{
  let t=shown[b.dataset.delete];if(!confirm('撤销 '+t.date+' 工作号 '+t.job+' 的'+t.type+'记录并重算库存和工时？'))return
@@ -528,20 +529,20 @@ const team = (()=>{
   if(r.items.length&&g?.over>0)return '累计超出 '+g.over+' 件（'+g.done+'/'+g.cap+'）'
   return ''
  }
+ function warnings(){
+  const groups=stats(db.logs)
+  return r=>issues(r,groups.get(groupKey(r)))
+ }
  function guard(data){
-  let base=stats(db.logs),all=stats(data.logs,data)
   for(let r of data.logs){
-   if(r.alloc&&(!Array.isArray(r.alloc)||!r.alloc.length||r.alloc.some(x=>!x.name||!positive(x.qty))||unique(r.alloc.map(x=>x.id)).length!==r.alloc.length||assigned(r)>+r.qty))return r.job+' / '+r.part+' 的人员分配无效或超过行数量'
-  }
-  for(let g of all.values()){
-   if(g.over>Math.max(0,base.get(g.key)?.over||0))return g.job+' / '+g.part+' / '+g.op+' 累计超出 '+g.over+' 件（'+g.done+'/'+g.cap+'）'
+   if(r.alloc&&(!Array.isArray(r.alloc)||!r.alloc.length||r.alloc.some(x=>!x.name||!positive(x.qty))||unique(r.alloc.map(x=>x.id)).length!==r.alloc.length))return r.job+' / '+r.part+' 的人员分配无效'
   }
   return ''
  }
  function show(r,root,g){
   let o=root.querySelector('output'),error=issues(r,g)
   root.classList.toggle('over',!!error)
-  if(o)o.textContent=error||(!r.qty?'待填数量':assigned(r)+' / '+r.qty+(assigned(r)<+r.qty?' · 余 '+(+r.qty-assigned(r)):''))
+  if(o)o.textContent=error?error+' · 可保存':(!r.qty?'待填数量':assigned(r)+' / '+r.qty+(assigned(r)<+r.qty?' · 余 '+(+r.qty-assigned(r)):''))
   return error
  }
  function mark(){
@@ -550,12 +551,11 @@ const team = (()=>{
    let err=show(r,$('body').children[i],groups.get(groupKey(r)))
    if(err&&!failure)failure='第 '+(i+1)+' 行 · '+err
   })
-  let b=$('saveBatch');b.disabled=!!failure;b.title=failure
+  let b=$('saveBatch');b.title=failure?failure+'，仍可保存':''
   return failure
  }
  function validate(){
-  let error=mark()
-  if(error)return error
+  mark()
   for(let [i,r] of rows().entries())if(used(r)){
    let reason=checkRow(r)
    if(reason)return '第 '+(i+1)+' 行 · '+reason
@@ -576,7 +576,7 @@ const team = (()=>{
  function paintEdit(){$('allocEdit').innerHTML=control(editing,-1);markEdit()}
  function markEdit(){
   let g=stats(db.logs.map(x=>x.id===editing.id?editing:x)).get(groupKey(editing))
-  $('allocSave').disabled=!!show(editing,$('allocEdit'),g)
+  show(editing,$('allocEdit'),g)
   $('allocError').textContent=''
  }
  function admin(){
@@ -644,7 +644,7 @@ const team = (()=>{
    if(await save({...db,staff}))render()
   })
  }
- return {openList(op){tab=op;go(4)},roster,canManage,active,admin,assigned,shares,names,text,encode,decode,control,add,pick,drop,amount,follow,freeze,mark,validate,guard,editAllocation}
+ return {openList(op){tab=op;go(4)},roster,canManage,active,admin,assigned,shares,names,text,encode,decode,control,add,pick,drop,amount,follow,freeze,mark,validate,guard,warnings,editAllocation}
 })()
 
 
