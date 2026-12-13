@@ -2,7 +2,7 @@
 const XL=(()=>{
  const opNames=['拆解','打磨'], rh=['工序','型号','部件','标准数量','工作范围','单件工时','备注','标准编号','版本'], lh=['日期','类型','工作号','工序','型号','部件','数量','现存地','转入地','操作员','工作范围编号','备注','工作范围（参考）','单件工时','总工时','记录编号','版本']
  const ruleRow=x=>[x.op,x.model,x.part,x.qty,x.scope,x.rate,x.note||'']
- const logRow=x=>[x.date,x.type,x.job,historyOp(x),x.model,x.part,x.qty,x.place,x.type==='转移'?x.dest:'',team.encode(x),x.items.map(t=>t.id).join(';'),x.note||'']
+ const logRow=x=>[x.date,x.type,x.job,historyOp(x),x.model,x.part,x.qty,x.place,x.type==='转移'?x.dest:x.type==='发货'?x.shipTo||'':'',team.encode(x),x.items.map(t=>t.id).join(';'),x.note||'']
  const json=JSON.stringify, same=(a,b)=>json(a)===json(b)
  const stamp=x=>{
   let h=2166136261,k=5381
@@ -67,8 +67,8 @@ const XL=(()=>{
   }
   if(kind!==2){
    let sh=table(b,'生产记录',lh,[17,13,18,15,14,17,12,14,14,32,26,28,48,15,16,40,24],logs.map(x=>[...logRow(x),x.items.map(v=>v.scope).join(' / '),+rates(x).toFixed(4),+hours(x).toFixed(4),x.id,stamp(x)]),
-   '从第 4 行起填。操作员须在名单内，单人可填姓名，多人填 姓名:10;姓名:8。新增请用空行。工作范围编号见标准表，多项用分号分隔。「记工」必填编号，其他类型可留空。M–O 列为导出快照，导入时自动重算。',[16,17])
-   for(let [c,a] of [['B',types],['D',opNames],['H',places],['I',places]])list(sh,c,a)
+   '接收 H 列填工厂。发货 H 列填工厂，I 列选通用或哈物流，J 列填发货人。操作员须在名单内，单人可填姓名，多人填 姓名:10;姓名:8。新增请用空行。工作范围编号见标准表，多项用分号分隔。「记工」必填编号，其他类型可留空。M–O 列为导出快照，导入时自动重算。',[16,17])
+   for(let [c,a] of [['B',types.filter(t=>t!=='转移')],['D',opNames],['H',places],['I',places]])list(sh,c,a)
    for(let c of ['A','C','K'])sh.getColumn(c).numFmt='@'
    if(kind<2){
     let people=new Map()
@@ -169,11 +169,24 @@ const XL=(()=>{
    let old=id?byId.get(id):null
    need(!rev||id,'记录编号缺失，请重新导出或用空白行新增')
    need(job&&model&&part&&name,'缺少工作号、型号、部件或操作员')
+   if(type==='接收'||type==='发货'){
+    if(type==='发货'&&!dest&&destinations.includes(place)&&old?.type!=='发货'){dest=place;place='工厂'}
+    place=place||'工厂'
+   }
    need(types.includes(type)&&places.includes(place),'类型或现存地无效')
-   need(type==='转移'?places.includes(dest)&&place!==dest:!dest,'仅转移需填写转入地，且须与现存地不同')
+   const priorRoute=old&&old.type===type&&old.place===place&&logRow(old)[8]===dest
+   if(type==='发货'){
+    need(priorRoute||place==='工厂'&&destinations.includes(dest),'发货须从工厂发往通用或哈物流')
+   }else if(type==='转移'){
+    need(priorRoute||destinations.includes(place)&&places.includes(dest)&&place!==dest,'工厂出库请用发货，外部转移须选择不同地点')
+   }else{
+    need(!dest,'接收和记工请留空转入地')
+    need(type!=='接收'||place==='工厂'||priorRoute,'接收地点固定为工厂')
+   }
    let codes=ids?ids.split(/[;；,，、\n]+/).map(v=>v.trim()).filter(Boolean):[]
    need(unique(codes).length===codes.length,'工作范围编号重复')
    let x={date:dateOf(date),type,job,op,model,part,qty:quantity(q),place,dest,name,note,items:[]}
+   if(type==='发货'&&dest)x.shipTo=dest
    let historical=old&&historyOp(old)===op&&old.model===model&&old.part===part
    need(historical||opNames.includes(op)&&matches(x).length,'工序、型号和部件不匹配，请先导入对应工时标准')
    need(type!=='记工'||codes.length,'记工必须填写工作范围编号')
