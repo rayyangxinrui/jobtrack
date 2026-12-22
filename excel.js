@@ -108,8 +108,8 @@ const XL=(()=>{
   }
   if(kind!==2){
    let sh=table(b,'生产记录',lh,[17,13,18,15,14,17,12,14,14,32,26,28,48,15,16,40,24,40,22,40],logs.map(x=>[...logRow(x),x.sourceScope||x.items.map(scopeText).join(' / '),+rates(x).toFixed(4),+hours(x).toFixed(4),x.id,stamp(x),x.sourceId||'',x.reason||'',x.returnOf||'']),
-   '返厂请在网站原发货记录上登记。接收 H 列填工厂。发货 H 列填工厂，I 列选通用或哈物流，J、K 列留空，发货不计工时。操作员须在名单内，单人可填姓名，多人填 姓名:10;姓名:8。新增请用空行。工作范围编号见标准表，多项用分号分隔。M–O 列为导出快照，导入时自动重算。',[16,17,18,20])
-   for(let [c,a] of [['B',types.slice(0,2)],['D',opNames],['H',places],['I',places]])list(sh,c,a)
+   '返厂请在网站原发货记录上登记。接收 H 列填工厂，单纯入库时 D、J、K 列留空。发货 H 列填工厂，I 列选通用或哈物流，J、K 列留空，发货不计工时。操作员须在名单内，单人可填姓名，多人填 姓名:10;姓名:8。新增请用空行。工作范围编号见标准表，多项用分号分隔。M–O 列为导出快照，导入时自动重算。',[16,17,18,20])
+   for(let [c,a] of [['B',[types[0],types[1],types[3]]],['D',opNames],['H',places],['I',places]])list(sh,c,a)
    for(let c of ['A','C','K'])sh.getColumn(c).numFmt='@'
    if(kind<2){
     let people=new Map(),labels=workerNames()
@@ -209,7 +209,7 @@ const XL=(()=>{
    let [date,type,job,op,model,part,q,place,dest,name,ids,note,,,,id,rev]=a
    let old=id?byId.get(id):null
    need(!rev||id,'记录编号缺失，请重新导出或用空白行新增')
-   need(job&&model&&part&&(name||type==='发货'||type==='返厂'),'缺少工作号、型号、部件或操作员')
+   need(job&&model&&part&&(name||type==='发货'||type==='返厂'||type==='接收'&&!ids),'缺少工作号、型号、部件或操作员')
    if(type==='接收'||type==='发货'){
     if(type==='发货'&&!dest&&destinations.includes(place)&&old?.type!=='发货'){dest=place;place='工厂'}
     place=place||'工厂'
@@ -234,7 +234,7 @@ const XL=(()=>{
    if(type==='返厂'){x.reason=a[18];x.returnOf=a[19]}
    if(type==='发货'&&dest)x.shipTo=dest
    let historical=old&&historyOp(old)===op&&old.model===model&&old.part===part
-   need(historical||opNames.includes(op)&&matches(x).length,'工序、型号和部件不匹配，请先导入对应工时标准')
+   need(historical||(['接收','发货','返厂'].includes(type)&&!name&&!codes.length&&(!op||op==='—'))||opNames.includes(op)&&matches(x).length,'工序、型号和部件不匹配，请先导入对应工时标准')
    need(type!=='记工'||codes.length,'记工必须填写工作范围编号')
    x.items=codes.map(code=>{
     let v=historical&&old.items.find(y=>y.id===code)
@@ -258,7 +258,7 @@ const XL=(()=>{
       x.sourceScope=old?.sourceScope||a[12]||''
      }
     }
-   }else if(type!=='返厂'||name)team.decode(x,name,old)
+   }else if(name||type==='记工')team.decode(x,name,old)
    add(x,id,rev,loc,false)
   }
   for(let file of files){

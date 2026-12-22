@@ -1,0 +1,15 @@
+.preview{display:block;margin-bottom:12px;color:#1560b5}
+.order{cursor:pointer}.order.opened td{background:#e5efff;color:#165aba;font-weight:600}
+#orders table{width:100%;min-width:650px}#orders .detail{background:#f4f8fe;padding:14px 20px 22px;border-left:3px solid #3074da}
+.detail .row{margin-bottom:10px}.detail table{background:white;border:1px solid #dde6f2}
+.detail button.step{width:68px;color:#325d9b;background:#f3f7fd;border:1px solid #d6e3f6;padding:6px}
+.detail button.done{color:#077565;background:#e2f7f1;border-color:#bde9dd}
+.over,.step.over{background:#fff1ee!important;color:#ba3224!important}
+.quick{display:grid;gap:14px;margin-top:18px}.fields{display:grid;grid-template-columns:1.2fr 1fr 1fr;gap:10px}
+.quick .fields label{display:grid;gap:6px}.quick :is(input:not([type=checkbox]),select,label){min-width:0;width:100%}
+.quick .row>input[type=date]{width:auto}.quick :is(.personLine,.partLine){grid-template-columns:2fr 1fr auto}
+.ruleList{max-height:220px;overflow:auto}.ruleList .line{justify-content:flex-start;cursor:pointer}.ruleList small:last-child{margin-left:auto}
+.quick .returnInfo{margin:0}.quick .actions{display:flex;gap:8px;flex-wrap:wrap}
+tfoot{background:#eff5ff;font-weight:bold}#findJob{width:255px;max-width:80vw}
+@media(max-width:600px){.quick .fields:first-child{grid-template-columns:1fr 1fr}.quick .fields:first-child label:first-child{grid-column:1/-1}.metric small{display:block}.detail .row{justify-content:flex-start;gap:10px}#orders .detail{padding:10px}.quick{gap:10px}}
+
